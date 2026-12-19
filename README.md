@@ -1,100 +1,128 @@
- # AXIS UNIVERSAL BATTERY INTELLIGENCE X
+# AXIS
 
-### The Global Universal AI Battery Operating Infrastructure
+## GLOBAL ELECTRIC MOBILITY INTELLIGENCE ECOSYSTEM
 
-**Developed by Axis Ledger Lab Ltd**
+**The Intelligence Infrastructure Powering the Electric World.**
 
-*One Infrastructure. Every Battery. Universal Intelligence.*
+[![Version](https://img.shields.io/badge/version-3.0-blue)]()
+[![Architecture](https://img.shields.io/badge/architecture-modular-orange)]()
+[![Status](https://img.shields.io/badge/status-proposed%20%7C%20under%20development-yellow)]()
+[![Company](https://img.shields.io/badge/company-Axis%20Ledger%20Lab%20Ltd-black)]()
+
+AXIS is a proposed global, AI-enabled intelligence and interoperability ecosystem designed to connect electric mobility, batteries, vehicles, charging infrastructure, energy systems, fleets, workshops, testing networks and lifecycle services through a unified software infrastructure.
+
+Its mission is to make electric mobility data more accessible, trusted, interoperable and actionable.
 
 ---
 
-## 1. Overview
+## 1. Project Vision
 
-**AXIS UNIVERSAL BATTERY INTELLIGENCE X** is a proposed global AI-powered battery intelligence and operating infrastructure designed to connect, analyse, manage, verify, and optimise battery information throughout the entire battery lifecycle.
+AXIS aims to become a foundational intelligence layer for the global electric mobility economy.
 
-AXIS aims to establish a unified digital ecosystem supporting multiple battery chemistries, manufacturers, applications, industries, and operating environments.
+It is designed to help organisations:
 
-The platform combines artificial intelligence, battery data infrastructure, predictive analytics, digital identity, compliance intelligence, evidence management, and enterprise software into one interoperable system.
+- Understand battery and vehicle condition.
+- Improve fleet and asset performance.
+- Optimise charging and energy use.
+- Manage battery and mobility identity.
+- Maintain lifecycle and provenance records.
+- Exchange data through interoperable APIs.
+- Access AI-powered intelligence capabilities.
+- Support compliance and evidence workflows.
+- Connect developers and enterprises through an AI Skills economy.
 
-AXIS is designed to integrate with existing Battery Management Systems (BMS), manufacturers, laboratories, enterprises, service providers, and battery ecosystem participants.
+AXIS is software infrastructure. It does not replace vehicle control systems, Battery Management Systems (BMS), manufacturer safety mechanisms, charging hardware or accredited testing laboratories.
 
-## 2. Vision
+## 2. Two Independent Business Units
 
-To build a global universal intelligence infrastructure that makes battery information accessible, traceable, interoperable, and intelligent across industries.
+### A. AXIS Global Platform
 
-## 3. Mission
+The enterprise intelligence and interoperability platform.
 
-To transform how the world identifies, monitors, analyses, verifies, manages, and exchanges battery information through AI-powered infrastructure.
+Core capabilities include:
 
-## 4. Core Platform Architecture
+- Battery and vehicle intelligence.
+- Fleet and charging intelligence.
+- Battery passports and digital identity.
+- Energy intelligence.
+- Lifecycle and circular mobility.
+- Compliance and evidence management.
+- Enterprise APIs and data exchange.
+- Mobility marketplace services.
 
-AXIS is built around five major architectural components:
+### B. AXIS AI Skills
 
-| Component | Scope |
-|---|---:|
-| AI Intelligence Engines | 30 |
-| AI Agents | 16 |
-| Product Surfaces | 8 |
-| Logical Architecture Layers | 10 |
-| Global Trust Infrastructure | GCTI |
+A separate AI Skills marketplace and execution infrastructure.
 
-### Ten Architecture Layers
+It enables developers and organisations to create, publish, discover, license and execute specialised AI capabilities.
 
-1. User and Ecosystem Access
-2. API Gateway and Identity
-3. Core Platform Services
-4. AXIS AI Intelligence Integration
-5. Regulatory and Standards Intelligence
-6. Evidence and Verification
-7. Data and Database Infrastructure
-8. AI and Decision Intelligence
-9. Security and Governance
-10. Infrastructure and Operations
+Each Skill is intended to have:
 
-## 5. Thirty AI Intelligence Engines
+- A unique identity and version.
+- Defined input and output schemas.
+- Permission and security policies.
+- Execution and performance records.
+- Pricing and usage metering.
+- Evidence and audit information.
+- Developer ownership and revenue reporting.
 
-AXIS incorporates a proposed framework of 30 specialised AI Engines.
+Skills may be AXIS-owned, third-party, enterprise-private, partner-developed or free/open.
 
-| ID | AI Engine |
-|---|---|
-| AXE-001 | Universal Battery Health AI |
-| AXE-002 | Universal Diagnostic Intelligence |
-| AXE-003 | Battery Trust & Valuation AI |
-| AXE-004 | Battery Test Intelligence |
-| AXE-005 | Battery Repair & Replacement AI |
-| AXE-006 | Battery Hazard Detection AI |
-| AXE-007 | Predictive Failure AI |
-| AXE-008 | Thermal Risk Intelligence |
-| AXE-009 | Battery Degradation & Root-Cause AI |
-| AXE-010 | Battery Incident & Damage Intelligence |
-| AXE-011 | Universal Battery Identity AI |
-| AXE-012 | Battery Authenticity & Provenance AI |
-| AXE-013 | Lifecycle Continuity AI |
-| AXE-014 | Battery Interoperability AI |
-| AXE-015 | Verified Battery Service History AI |
-| AXE-016 | Universal Battery Compatibility AI |
-| AXE-017 | Battery Price & Replacement Intelligence |
-| AXE-018 | Battery Inventory Intelligence |
-| AXE-019 | Battery Procurement AI |
-| AXE-020 | Battery Service & Emergency AI |
-| AXE-021 | Battery Warranty Intelligence |
-| AXE-022 | Battery Insurance Intelligence |
-| AXE-023 | Battery Finance & Residual Value AI |
-| AXE-024 | Remaining Useful Life AI |
-| AXE-025 | Battery Recall & Defect Intelligence |
-| AXE-026 | Second-Life Qualification AI |
-| AXE-027 | Battery Circularity & Recycling AI |
-| AXE-028 | Battery Material Intelligence |
-| AXE-029 | Battery Carbon & Sustainability AI |
-| AXE-030 | Battery End-of-Life Logistics AI |
+## 3. Twelve Product Surfaces
 
-## 6. Sixteen AI Agents
+1. AXIS Mobility App
+2. AXIS Workshop OS
+3. AXIS Fleet OS
+4. AXIS Charging OS
+5. AXIS Battery Passport
+6. AXIS Energy OS
+7. AXIS Testing Network
+8. AXIS Circular Mobility
+9. AXIS Developer Hub
+10. AXIS Enterprise Intelligence
+11. AXIS Mobility Marketplace
+12. AXIS Intelligence Lab
 
-AXIS uses 16 proposed AI Agents to orchestrate platform operations:
+## 4. Thirty Intelligence Engines
 
-1. Battery Data Collection Agent
+1. Universal Battery Identity
+2. Battery Health Intelligence
+3. State of Health
+4. State of Charge
+5. Remaining Useful Life
+6. Battery Degradation
+7. Predictive Battery Diagnostics
+8. Thermal Intelligence
+9. Battery Digital Twin
+10. Battery Valuation
+11. Vehicle Diagnostics
+12. Vehicle Performance
+13. Fleet Intelligence
+14. Predictive Maintenance
+15. Energy Consumption
+16. Smart Charging
+17. Charging Optimisation
+18. Grid Intelligence
+19. V2G Intelligence
+20. Battery Passport
+21. Battery Provenance
+22. Lifecycle Intelligence
+23. Second-Life Assessment
+24. Recycling Intelligence
+25. Mobility Marketplace
+26. Workshop Intelligence
+27. Insurance Intelligence
+28. Residual Value Intelligence
+29. Universal Mobility API
+30. AI Research and Model Hub
+
+These are planned architecture capabilities, not a claim that all engines are currently implemented.
+
+## 5. Sixteen AI Agents
+
+1. Data Collection Agent
 2. Data Quality Agent
-3. Battery Identity Agent
+3. Identity Agent
 4. Diagnostic Orchestration Agent
 5. Health Assessment Agent
 6. Predictive Intelligence Agent
@@ -109,210 +137,216 @@ AXIS uses 16 proposed AI Agents to orchestrate platform operations:
 15. Reporting and Analytics Agent
 16. AI Governance and Audit Agent
 
-Agents operate under controlled permissions, governance rules, and human oversight.
+## 6. Sixteen Flagship AI Skills
 
-## 7. Eight Product Surfaces
+1. Battery Health Assessment Skill
+2. Battery Diagnostics Skill
+3. Battery Valuation Skill
+4. Battery Degradation Analysis Skill
+5. Predictive Maintenance Skill
+6. Thermal Risk Intelligence Skill
+7. Vehicle Diagnostics Skill
+8. Fleet Performance Intelligence Skill
+9. Charging Optimisation Skill
+10. Energy Forecasting Skill
+11. Battery Passport Data Management Skill
+12. Battery Compliance Evidence Skill
+13. Second-Life Assessment Skill
+14. Battery Recycling Intelligence Skill
+15. Insurance and Residual Value Intelligence Skill
+16. Universal Mobility Data Integration Skill
 
-AXIS is designed to deliver eight interconnected product experiences:
+## 7. Ten-Layer Architecture
 
-1. **AXIS Battery AI App** – Battery identity, health, and diagnostics.
-2. **AXIS Garage & Technician OS** – Workshop and battery service management.
-3. **AXIS Fleet & Enterprise OS** – Fleet operations and enterprise intelligence.
-4. **AXIS Battery Marketplace** – Battery listings and commerce infrastructure.
-5. **AXIS Passport & Compliance Console** – Battery identity, passports, and compliance evidence.
-6. **AXIS Energy & Critical Power** – Energy storage, UPS, and critical infrastructure.
-7. **AXIS Battery Testing Network** – Testing and verification workflows.
-8. **AXIS Intelligence API & Developer Platform** – APIs, integrations, and developer infrastructure.
+1. Experience Layer
+2. Identity and Access Layer
+3. API and Interoperability Layer
+4. Core Business Services Layer
+5. Data and Event Infrastructure Layer
+6. AI and Model Integration Layer
+7. Intelligence Engines and Skills Layer
+8. Evidence and Trust Layer
+9. Security and Governance Layer
+10. Cloud Infrastructure and Operations Layer
 
-## 8. Global Compliance & Trust Infrastructure (GCTI)
+The initial implementation should use a modular architecture with clearly defined service boundaries. Services can be separated as operational scale and security requirements justify it.
 
-GCTI is the proposed central trust and compliance infrastructure within AXIS.
+## 8. Global Trust and Compliance Infrastructure (GCTI)
 
-Its responsibilities include:
+GCTI is the proposed governance and trust framework for:
 
-- Regulatory intelligence
-- Standards management
-- Requirements management
-- Applicability assessment
-- Evidence management
-- Testing and verification
-- Compliance assessment
-- Battery provenance
-- AI governance
-- Safety and risk management
-- Audit and assurance
+- Identity and access management.
+- Consent and data permissions.
+- Data provenance and evidence.
+- AI governance and audit.
+- Security and privacy controls.
+- Regulatory intelligence.
+- Human review and approval.
+- Policy enforcement.
 
-GCTI is designed to support traceability, transparency, and evidence-based verification.
+AXIS is designed with consideration for applicable frameworks and laws, including UK GDPR, the Data Protection Act 2018, EU GDPR, the EU Battery Regulation and the EU AI Act.
 
-## 9. Supported Battery Ecosystem
+Applicability depends on the service, organisation, role and jurisdiction. This project does not claim regulatory approval or certification.
 
-### Battery Categories
+## 9. Global Mobility Data Exchange
 
-- Electric vehicles
-- Commercial transport
-- E-bikes and micromobility
-- Consumer electronics
-- Industrial equipment
-- Residential and utility energy storage
-- Telecom and data-centre backup
-- Marine and aviation applications
-- Robotics and applicable medical equipment
+The proposed Data Exchange enables authorised participants to share and access mobility data through:
 
-### Battery Chemistries
+- Standardised API contracts.
+- Permission-based access.
+- Data quality controls.
+- Data catalogues and licensing.
+- Provenance and audit records.
+- Privacy-preserving analytics where appropriate.
 
-- Lithium-ion
-- LFP
-- NMC
-- NiMH
-- NiCd
-- Lead-acid
-- AGM and GEL
-- Sodium-ion
-- Solid-state
-- Flow batteries
-- Future battery technologies
+Participation and data access remain subject to applicable rights, permissions and agreements.
 
-## 10. Proposed Technology Stack
+## 10. Global Intelligence Core
 
-| Area | Technology |
+The Global Intelligence Core coordinates:
+
+- Intelligence orchestration.
+- Data normalisation.
+- Context management.
+- Model registry and routing.
+- Inference gateway.
+- Confidence and uncertainty assessment.
+- Evidence management.
+- Decision support.
+- Human approval.
+- Policy enforcement.
+- Audit and governance.
+- Skills execution and cost management.
+
+**Proposed execution workflow:**
+
+Request → Identity Validation → Permission Check → Data Validation → Context Assembly → Engine/Model Selection → Execution → Evaluation → Confidence Assessment → Evidence Attachment → Output Validation → Human Approval Where Required → Response → Billing Event → Audit Record.
+
+## 11. Technology Foundation
+
+The proposed technology stack includes:
+
+| Area | Technologies |
 |---|---|
-| Backend | Python / FastAPI |
-| Frontend | React / Next.js |
+| Web | Next.js, React, TypeScript |
 | Mobile | React Native |
+| Backend APIs | FastAPI / Python |
+| AI and ML | Python, PyTorch, scikit-learn, XGBoost |
 | Database | PostgreSQL |
-| Time-Series | TimescaleDB |
-| Search | OpenSearch |
+| Time-series | TimescaleDB where required |
 | Cache | Redis |
-| Event Streaming | Apache Kafka |
-| AI/ML | Python, PyTorch, scikit-learn |
-| Model Tracking | MLflow |
-| Containers | Docker |
-| Orchestration | Kubernetes |
-| API Documentation | OpenAPI |
-| Observability | OpenTelemetry |
-| Infrastructure | Terraform |
-| CI/CD | GitHub Actions |
+| Search | OpenSearch |
+| Event streaming | Kafka or managed equivalent |
+| Object storage | S3-compatible storage |
+| Model operations | MLflow or equivalent |
+| Infrastructure | Docker, Terraform, managed cloud |
+| Monitoring | OpenTelemetry |
 
-Final technology selections will depend on engineering validation and operational requirements.
+Technology choices will be validated during implementation. Existing repository components should be preserved where practical.
 
-## 11. Security and Governance
+## 12. Security and Safety Principles
 
-AXIS is designed with security and governance as foundational requirements.
+AXIS follows these proposed engineering principles:
 
-Key principles:
+- Least-privilege access.
+- Secure authentication and authorisation.
+- Encryption in transit and at rest.
+- Input and output validation.
+- Secrets isolation.
+- Audit logging.
+- AI model evaluation.
+- Human oversight for consequential decisions.
+- Skill sandboxing and permission controls.
+- Version management and revocation.
+- Evidence-based outputs.
 
-- Multi-factor authentication
-- Role-Based Access Control (RBAC)
-- Attribute-Based Access Control (ABAC)
-- Encryption in transit and at rest
-- Tenant isolation
-- Secure API authentication
-- Audit logging
-- Data provenance
-- AI model monitoring
-- Human-in-the-loop review
-- Controlled deployment and release management
+AI estimates must not be represented as certified measurements. AXIS must not issue safety-critical control commands or override BMS and manufacturer protections.
 
-## 12. Engineering Roadmap
+## 13. Repository Structure
 
-### Phase 1 – Platform Foundation
+The repository will progressively evolve towards:
 
-- Core identity and tenant services
-- Universal battery registry
-- Database infrastructure
-- API gateway
-- Data ingestion
-- Initial security foundation
-- GCTI foundation
+```text
+AXIS-UNIVERSAL-BATTERY-INTELLIGENCE-X/
+├── README.md
+├── pyproject.toml
+├── app/
+│   ├── main.py
+│   ├── config.py
+│   ├── api/
+│   ├── models/
+│   └── services/
+├── apps/
+│   ├── web/
+│   ├── mobile/
+│   ├── developer-portal/
+│   └── enterprise-console/
+├── services/
+│   ├── identity/
+│   ├── battery-intelligence/
+│   ├── vehicle-intelligence/
+│   ├── fleet/
+│   ├── charging/
+│   ├── skills/
+│   ├── marketplace/
+│   ├── evidence/
+│   ├── billing/
+│   └── audit/
+├── packages/
+│   ├── schemas/
+│   ├── api-contracts/
+│   ├── security/
+│   └── shared-types/
+├── infrastructure/
+│   ├── docker/
+│   ├── terraform/
+│   └── monitoring/
+├── docs/
+│   ├── architecture/
+│   ├── engineering/
+│   ├── governance/
+│   └── api/
+└── tests/
+```
 
-### Phase 2 – Core Intelligence
+This is a target structure. Directories and services will be introduced incrementally rather than represented as already implemented.
 
-- Battery health intelligence
-- Diagnostic intelligence
-- Battery identity
-- Provenance
-- Predictive analytics
-- Initial AI governance
+## 14. Implementation Roadmap
 
-### Phase 3 – Enterprise Products
+| Phase | Focus |
+|---|---|
+| 1 | Repository foundation, identity, database and security |
+| 2 | Battery identity, data ingestion and intelligence MVP |
+| 3 | AI Skills registry, execution and developer portal |
+| 4 | Marketplace, pricing, metering and billing |
+| 5 | Vehicle, fleet, charging and enterprise integrations |
+| 6 | GCTI, evidence and Data Exchange |
+| 7 | Global partnerships, interoperability and scale |
 
-- Garage & Technician OS
-- Fleet & Enterprise OS
-- Energy & Critical Power
-- Passport & Compliance Console
+## 15. Development Status
 
-### Phase 4 – Ecosystem Expansion
+**Architecture:** Proposed v3.0 baseline
 
-- Battery Marketplace
-- Testing Network
-- Developer APIs
-- Finance and insurance integrations
-- Second-life and recycling intelligence
+**Implementation:** Incremental development required
 
-### Phase 5 – Global Scale
+**Validation:** Subject to engineering, security, safety and compliance testing
 
-- Multi-region infrastructure
-- Advanced AI capabilities
-- Expanded integrations
-- Resilience optimisation
-- Independent technical and security assessments
+**Production readiness:** Not yet claimed
 
-## 13. Engineering Principles
+The architecture counts above describe the intended system scope, not completed production functionality.
 
-AXIS follows these non-negotiable principles:
+## 16. Company
 
-1. Evidence-driven intelligence.
-2. Chemistry-specific battery analysis.
-3. No universal battery safety thresholds.
-4. Traceable AI outputs.
-5. Transparent uncertainty and confidence.
-6. Secure data management.
-7. Human oversight for consequential decisions.
-8. No unsupported certification claims.
-9. No autonomous override of physical battery protection.
-10. Interoperability through documented APIs.
+**Axis Ledger Lab Ltd**
 
-## 14. Project Status
+United Kingdom
 
-**Project:** AXIS UNIVERSAL BATTERY INTELLIGENCE X
+Project: AXIS Global Electric Mobility Intelligence Ecosystem
 
-**Document Baseline:** AXIS-TEG-001, Version 1.0
+## 17. Guiding Principle
 
-**Organisation:** Axis Ledger Lab Ltd
-
-**Status:** Proposed engineering architecture and development framework.
-
-The 30 AI Engines, 16 AI Agents, and 8 Product Surfaces represent the proposed platform architecture. Their inclusion in this document does not mean they have already been implemented, tested, certified, or validated.
-
-Implementation, testing, independent assessment, and applicable regulatory approvals remain necessary.
-
-## 15. Organisation
-
-**Organisation:** Axis Ledger Lab Ltd
-
-**Project:** AXIS UNIVERSAL BATTERY INTELLIGENCE X
-
-**Positioning:** The Global Universal AI Battery Operating Infrastructure.
-
-## 16. Contact & Collaboration
-
-AXIS is intended to support collaboration across the global battery ecosystem, including:
-
-- Battery manufacturers
-- Automotive companies
-- Energy storage providers
-- Battery testing laboratories
-- Technology developers
-- Research institutions
-- Enterprise organisations
-- Strategic infrastructure partners
-
-For technical collaboration, partnerships, and development enquiries, contact the AXIS project team.
+**One connected intelligence infrastructure for the electric mobility world — enabling trusted data, interoperable systems and AI-powered services across the asset lifecycle.**
 
 ---
 
-**AXIS UNIVERSAL BATTERY INTELLIGENCE X**
-
-*One Infrastructure. Every Battery. Universal Intelligence.*
-
-© 2026 Axis Ledger Lab Ltd. All rights reserved.
+*Document alignment: AXIS Technical Master Architecture & Engineering Guide v3.0 (AXIS-TMA-001). Proposed architecture subject to technical review, implementation and validation.*
