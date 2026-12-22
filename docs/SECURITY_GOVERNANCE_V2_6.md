@@ -15,6 +15,10 @@
 
 ## Implemented in this increment
 
+- TOTP-based MFA enrollment and login challenge using authenticator apps.
+- MFA secrets are encrypted at rest with AES-GCM; setup fails closed unless `AXIS_MFA_ENCRYPTION_KEY` is configured (minimum 32 characters; store in a secrets manager).
+- Ten one-time recovery codes are generated at activation; only SHA-256 hashes are stored and codes are consumed once.
+- Accepted TOTP time steps are tracked to prevent replay within the same counter window.
 - Authenticated session inventory scoped to the caller's user and tenant.
 - Session metadata exposes only creation/expiry timestamps and whether the caller's token is current; token hashes and raw tokens are never returned.
 - Revoke-all removes all sessions for the authenticated user in the authenticated tenant. The current session is also revoked, so the caller must sign in again.
@@ -44,3 +48,9 @@
 - External audit storage must fail closed or explicitly queue events under a documented durability policy.
 - Backup/restore must be demonstrated in a disposable environment before any production claim.
 - Independent security review remains required before production use.
+
+## MFA operational setup
+
+Set `AXIS_MFA_ENCRYPTION_KEY` to a high-entropy secret of at least 32 characters in the deployment secret manager. Do not commit it, log it or reuse the dataset-rights signing key. Users enrol through `/api/v1/identity/mfa/enrol`, add the returned TOTP secret to an authenticator app, then confirm through `/api/v1/identity/mfa/confirm`. Recovery codes are shown once. Login then requires `mfa_code`; a recovery code is single-use. If the encryption key is lost, enrolled MFA secrets cannot be decrypted and an audited account recovery process is required (not yet implemented).
+
+Email verification is deliberately not simulated: no trusted email delivery provider or verified-domain configuration exists in this branch. Registration and invitation email delivery remain pilot/manual workflows until a provider, abuse controls, token expiry, resend limits and delivery tests are configured.
