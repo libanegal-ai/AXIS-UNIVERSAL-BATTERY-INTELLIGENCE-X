@@ -11,7 +11,7 @@ import logging
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Header, HTTPException, Request, status
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.config import settings
@@ -57,6 +57,43 @@ def _environment() -> str:
     return settings.ENVIRONMENT
 
 
+def _send_postgres_account_action_email(email: str, token: str, *, purpose: str, tenant_id: str) -> None:
+    from app.services.email_delivery import EmailDeliveryError, send_email
+    from app.api.routes import _account_email_base_url
+
+    base_url = _account_email_base_url()
+    if purpose == "email_verification":
+        path = "/verify-email"
+        subject = "Verify your AXIS account email"
+        action = "verify your email address"
+    else:
+        path = "/reset-password"
+        subject = "Reset your AXIS account password"
+        action = "reset your AXIS account password"
+    link = (
+        f"{base_url}{path}?token={quote(token, safe='')}"
+        f"&tenant_id={quote(tenant_id, safe='')}"
+    )
+    text_body = (
+        f"Use this secure link to {action}:\n{link}\n\n"
+        "This link expires in 30 minutes and can be used once. "
+        "If you did not request this message, you can ignore it."
+    )
+    html_body = (
+        f'<p>Use this secure link to {action}:</p>'
+        f'<p><a href="{link}">Continue to AXIS</a></p>'
+        "<p>This link expires in 30 minutes and can be used once. "
+        "If you did not request this message, you can ignore it.</p>"
+    )
+    try:
+        send_email(
+            settings, recipient=email, subject=subject,
+            text_body=text_body, html_body=html_body,
+        )
+    except EmailDeliveryError:
+        logger.warning("AXIS PostgreSQL account action email submission failed")
+
+
 def _mfa_key() -> str:
     key = settings.AXIS_MFA_ENCRYPTION_KEY
     if not key or len(key) < 32:
@@ -66,7 +103,9 @@ def _mfa_key() -> str:
 
 def _identity_failure(exc: Exception) -> HTTPException:
     if isinstance(exc, IdentityError):
-        return HTTPException(status_code=401, detail=str(exc))
+        message = str(exc)
+        status_code = 403 if ("permission" in message.lower() or "insufficient" in message.lower()) else 401
+        return HTTPException(status_code=status_code, detail=message)
     if isinstance(exc, IdentityDatabaseConfigurationError):
         logger.error("PostgreSQL identity configuration check failed")
         return HTTPException(status_code=503, detail="PostgreSQL identity service is unavailable")
@@ -133,6 +172,7 @@ class EmailVerificationConfirmRequest(BaseModel):
 
 class PasswordResetRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
+    tenant_id: str
 
 
 class PasswordResetConfirmRequest(BaseModel):
@@ -162,8 +202,10 @@ async def register_company(payload: RegisterRequest):
                 database_url, payload.email, result["tenant_id"], environment=_environment()
             )
             if token:
-                from app.api.routes import _send_account_action_email
-                _send_account_action_email(payload.email.strip().lower(), token, purpose="email_verification")
+                _send_postgres_account_action_email(
+                    payload.email.strip().lower(), token,
+                    purpose="email_verification", tenant_id=result["tenant_id"],
+                )
             return {
                 key: value for key, value in result.items() if key != "access_token"
             } | {"email_verification_required": True}
@@ -270,13 +312,16 @@ async def request_email_verification(payload: TenantEmailRequest, request: Reque
     await enforce_account_action_rate_limit(request, payload.email, "postgres_verification_request")
     database_url = _database_url()
     try:
-        from app.api.routes import _account_email_base_url, _send_account_action_email
+        from app.api.routes import _account_email_base_url
         _account_email_base_url()
         token = issue_postgres_email_verification(
             database_url, payload.email, payload.tenant_id, environment=_environment()
         )
         if token:
-            _send_account_action_email(payload.email.strip().lower(), token, purpose="email_verification")
+            _send_postgres_account_action_email(
+                payload.email.strip().lower(), token,
+                purpose="email_verification", tenant_id=payload.tenant_id,
+            )
     except Exception as exc:
         raise _identity_failure(exc) from exc
     return {"message": "If the account is eligible, an email with next steps will be sent."}
@@ -302,13 +347,16 @@ async def confirm_email_verification(payload: EmailVerificationConfirmRequest, r
 async def request_password_reset(payload: PasswordResetRequest, request: Request):
     await enforce_account_action_rate_limit(request, payload.email, "postgres_password_reset_request")
     try:
-        from app.api.routes import _account_email_base_url, _send_account_action_email
+        from app.api.routes import _account_email_base_url
         _account_email_base_url()
         token = issue_postgres_password_reset(
             _database_url(), payload.email, environment=_environment()
         )
         if token:
-            _send_account_action_email(payload.email.strip().lower(), token, purpose="password_reset")
+            _send_postgres_account_action_email(
+                payload.email.strip().lower(), token,
+                purpose="password_reset", tenant_id=payload.tenant_id,
+            )
     except Exception as exc:
         raise _identity_failure(exc) from exc
     return {"message": "If the account is eligible, an email with next steps will be sent."}
