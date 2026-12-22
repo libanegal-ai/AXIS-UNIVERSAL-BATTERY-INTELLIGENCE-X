@@ -144,3 +144,45 @@ def test_existing_mfa_account_cannot_accept_invitation_without_second_factor(mon
             "long-enough-password",
         )
     assert not any("INSERT INTO axis.identity_sessions" in q for q, _ in conn.statements)
+
+
+def test_existing_mfa_account_accepts_invitation_with_valid_second_factor(monkeypatch):
+    conn = FakeConnection([
+        {"token_hash": "a" * 64, "email": "member@example.com",
+         "role": "analyst", "tenant_id": "tenant-1"},
+        {"id": "user-2", "password_hash": "stored-hash",
+         "is_active": True, "mfa_enabled": True},
+    ])
+    install(monkeypatch, conn)
+    monkeypatch.setattr(memberships, "_verify_password", lambda password, encoded: True)
+    consumed = []
+    monkeypatch.setattr(
+        "app.services.postgres_mfa.consume_postgres_mfa_code",
+        lambda connection, user_id, code, key: consumed.append(
+            (user_id, code, key)
+        ) or True,
+    )
+    result = memberships.accept_postgres_invitation(
+        "postgresql://example", "raw-invitation-token", "tenant-1",
+        "long-enough-password", mfa_code="123456", mfa_encryption_key="test-key",
+    )
+    assert result["role"] == "analyst"
+    assert consumed == [("user-2", "123456", "test-key")]
+    assert any("INSERT INTO axis.identity_sessions" in q for q, _ in conn.statements)
+
+
+def test_existing_non_mfa_account_rejects_unexpected_mfa_code(monkeypatch):
+    conn = FakeConnection([
+        {"token_hash": "a" * 64, "email": "member@example.com",
+         "role": "analyst", "tenant_id": "tenant-1"},
+        {"id": "user-2", "password_hash": "stored-hash",
+         "is_active": True, "mfa_enabled": False},
+    ])
+    install(monkeypatch, conn)
+    monkeypatch.setattr(memberships, "_verify_password", lambda password, encoded: True)
+    with pytest.raises(IdentityError, match="without MFA"):
+        memberships.accept_postgres_invitation(
+            "postgresql://example", "raw-invitation-token", "tenant-1",
+            "long-enough-password", mfa_code="123456",
+        )
+    assert not any("INSERT INTO axis.identity_sessions" in q for q, _ in conn.statements)
