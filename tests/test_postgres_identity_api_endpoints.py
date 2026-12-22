@@ -204,7 +204,7 @@ def test_password_recovery_http_routes_are_tenant_bound_and_rate_limited(monkeyp
     assert confirmed.status_code == 200
     assert confirmed.json() == {
         "password_reset": True,
-        "sessions_revoked_in_tenant": True,
+        "sessions_invalidated_globally": True,
     }
     assert calls["reset"][0][1:4] == (
         "r" * 32, "Brand-New-Strong-Password-2026!", "tenant-1",
