@@ -1,6 +1,6 @@
 # AXIS v2.6 — Rate Limiting and Account Recovery Design
 
-**Status:** Design specification only. No rate limiter or account-recovery endpoint is implemented by this document.
+**Status:** Redis-backed login and MFA rate limiting are implemented in the v2.6 branch; account recovery remains design-only and is not implemented.
 **Branch:** `feature/v2.6-security-session-controls`
 **Security posture:** Fail closed for protected authentication operations when required shared controls are unavailable.
 
