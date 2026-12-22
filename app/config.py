@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     AXIS_ADMIN_DB_PATH: str = "./axis_admin_trust.sqlite3"
     AXIS_IDENTITY_DB_PATH: str = "./axis_identity.sqlite3"
     AXIS_MFA_ENCRYPTION_KEY: str | None = None
+    AXIS_REDIS_URL: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",
