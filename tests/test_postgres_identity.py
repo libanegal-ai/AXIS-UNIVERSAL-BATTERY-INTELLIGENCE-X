@@ -55,8 +55,9 @@ def test_restricted_postgres_role_and_transaction_local_tenant_context():
     class RollbackProbe(Exception):
         pass
 
-    with pytest.raises(RollbackProbe):
-        with identity_transaction(database_url, tenant_id=tenant_id) as connection:
+    with pytest.raises(RollbackProbe), identity_transaction(
+        database_url, tenant_id=tenant_id
+    ) as connection:
             connection.execute(
                 "INSERT INTO axis.tenants(id, name) VALUES (%s, %s)",
                 (tenant_id, "PostgreSQL identity runtime test"),
@@ -91,6 +92,7 @@ def test_rejects_blank_tenant_context():
     database_url = os.getenv("AXIS_TEST_POSTGRES_URL")
     if not database_url:
         pytest.skip("AXIS_TEST_POSTGRES_URL is not configured")
-    with pytest.raises(IdentityDatabaseConfigurationError, match="Tenant ID"):
-        with identity_transaction(database_url, tenant_id="   "):
-            pass
+    with pytest.raises(IdentityDatabaseConfigurationError, match="Tenant ID"), identity_transaction(
+        database_url, tenant_id="   "
+    ):
+        pass
