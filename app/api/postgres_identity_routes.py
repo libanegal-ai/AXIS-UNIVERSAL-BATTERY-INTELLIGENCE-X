@@ -260,7 +260,7 @@ async def accept_invitation(payload: InvitationAcceptRequest):
         return accept_postgres_invitation(
             _database_url(), payload.invitation_token, payload.tenant_id,
             payload.password, mfa_code=payload.mfa_code,
-            mfa_encryption_key=settings.AXIS_MFA_ENCRYPTION_KEY,
+            mfa_encryption_key=_mfa_key(),
             environment=_environment(),
         )
     except Exception as exc:
@@ -387,7 +387,7 @@ async def enrol_mfa(
     await enforce_mfa_rate_limit(request, principal.user_id, "postgres_enrol")
     try:
         return begin_postgres_mfa(
-            _database_url(), principal, settings.AXIS_MFA_ENCRYPTION_KEY,
+            _database_url(), principal, _mfa_key(),
             environment=_environment(),
         )
     except Exception as exc:
