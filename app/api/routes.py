@@ -20,16 +20,9 @@ from app.services.admin_trust import (
     verify_trust_chain,
 )
 from app.services.dataset_licensing import DatasetRightsReview, RightsStatus
-from app.services.identity import (
-    IdentityError,
-    accept_invitation,
-    authenticate as authenticate_user,
-    invite_member,
-    list_members,
-    login as login_user,
-    register_company,
-    revoke_member,
-)
+from app.services.identity import IdentityError, accept_invitation, invite_member, list_members, register_company, revoke_member
+from app.services.identity import authenticate as authenticate_user
+from app.services.identity import login as login_user
 from app.services.vehicle_validation import (
     analyse_telemetry,
     load_telemetry_csv,
