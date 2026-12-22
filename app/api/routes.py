@@ -31,7 +31,7 @@ from app.services.identity import (
 )
 from app.services.identity import authenticate as authenticate_user
 from app.services.identity import login as login_user
-from app.services.rate_limiting import enforce_login_rate_limit
+from app.services.rate_limiting import enforce_login_rate_limit, enforce_mfa_rate_limit
 from app.services.vehicle_validation import (
     analyse_telemetry,
     load_telemetry_csv,
@@ -449,8 +449,9 @@ class MfaConfirmRequest(BaseModel):
 
 
 @router.post("/identity/mfa/enrol")
-async def identity_mfa_enrol(authorization: str | None = Header(default=None)):
+async def identity_mfa_enrol(request: Request, authorization: str | None = Header(default=None)):
     principal = _identity_principal(authorization)
+    await enforce_mfa_rate_limit(request, principal.user_id, "enrol")
     if not settings.AXIS_MFA_ENCRYPTION_KEY or len(settings.AXIS_MFA_ENCRYPTION_KEY) < 32:
         raise HTTPException(status_code=503, detail="MFA encryption key is not configured")
     from app.services.mfa import begin_mfa
@@ -462,8 +463,13 @@ async def identity_mfa_enrol(authorization: str | None = Header(default=None)):
 
 
 @router.post("/identity/mfa/confirm")
-async def identity_mfa_confirm(payload: MfaConfirmRequest, authorization: str | None = Header(default=None)):
+async def identity_mfa_confirm(
+    payload: MfaConfirmRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
     principal = _identity_principal(authorization)
+    await enforce_mfa_rate_limit(request, principal.user_id, "confirm")
     from app.services.mfa import confirm_mfa
 
     try:
