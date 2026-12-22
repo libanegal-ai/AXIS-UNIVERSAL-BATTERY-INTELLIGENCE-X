@@ -185,3 +185,30 @@ def test_csv_loader_rejects_malformed_cell_channel_name(tmp_path):
     )
     with pytest.raises(ValueError, match="Invalid cell-voltage column names"):
         load_telemetry_csv(path)
+
+
+
+def test_csv_loader_enforces_file_size_limit(tmp_path):
+    from app.services.vehicle_validation import load_telemetry_csv
+
+    path = tmp_path / "large.csv"
+    path.write_text(
+        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c\n"
+        "0,360,10,24\n1,359,10,24\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="maximum file size"):
+        load_telemetry_csv(path, max_file_bytes=5)
+
+
+def test_csv_loader_enforces_sample_count_limit(tmp_path):
+    from app.services.vehicle_validation import load_telemetry_csv
+
+    path = tmp_path / "many.csv"
+    path.write_text(
+        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c\n"
+        "0,360,10,24\n1,359,10,24\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="maximum sample count"):
+        load_telemetry_csv(path, max_samples=1)
