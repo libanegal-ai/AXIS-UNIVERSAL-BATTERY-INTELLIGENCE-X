@@ -280,6 +280,7 @@ class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=256)
     tenant_id: str | None = None
+    mfa_code: str | None = Field(default=None, min_length=6, max_length=32)
 
 
 class InvitationAcceptRequest(BaseModel):
@@ -319,7 +320,8 @@ async def identity_register_company(payload: CompanyRegistrationRequest):
 async def identity_login(payload: LoginRequest):
     try:
         return login_user(
-            settings.AXIS_IDENTITY_DB_PATH, payload.email, payload.password, payload.tenant_id
+            settings.AXIS_IDENTITY_DB_PATH, payload.email, payload.password,
+            payload.tenant_id, payload.mfa_code
         )
     except IdentityError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
@@ -437,3 +439,33 @@ async def identity_revoke_all_sessions(authorization: str | None = Header(defaul
         "reauthentication_required": True,
         "notice": "All sessions for this user in the authenticated company have been revoked.",
     }
+
+
+# TOTP MFA enrollment and verification — v2.6
+class MfaConfirmRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+
+
+@router.post("/identity/mfa/enrol")
+async def identity_mfa_enrol(authorization: str | None = Header(default=None)):
+    principal = _identity_principal(authorization)
+    if not settings.AXIS_MFA_ENCRYPTION_KEY or len(settings.AXIS_MFA_ENCRYPTION_KEY) < 32:
+        raise HTTPException(status_code=503, detail="MFA encryption key is not configured")
+    from app.services.mfa import begin_mfa
+
+    try:
+        return begin_mfa(settings.AXIS_IDENTITY_DB_PATH, principal.user_id, settings.AXIS_MFA_ENCRYPTION_KEY)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/identity/mfa/confirm")
+async def identity_mfa_confirm(payload: MfaConfirmRequest, authorization: str | None = Header(default=None)):
+    principal = _identity_principal(authorization)
+    from app.services.mfa import confirm_mfa
+
+    try:
+        codes = confirm_mfa(settings.AXIS_IDENTITY_DB_PATH, principal.user_id, payload.code, settings.AXIS_MFA_ENCRYPTION_KEY)
+        return {"enabled": True, "recovery_codes": codes, "notice": "Save these recovery codes now. Each code can be used once; they will not be shown again."}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
