@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 
 
@@ -41,9 +42,7 @@ def list_sessions(
                FROM sessions
                WHERE user_id=? AND tenant_id=? AND expires_at>?
                ORDER BY created_at DESC""",
-            (user_id, tenant_id, __import__("datetime").datetime.now(
-                __import__("datetime").UTC
-            ).isoformat()),
+            (user_id, tenant_id, datetime.now(UTC).isoformat()),
         ).fetchall()
         current_hash = _token_hash(current_token)
         return [
