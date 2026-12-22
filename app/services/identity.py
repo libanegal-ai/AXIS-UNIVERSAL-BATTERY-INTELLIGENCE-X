@@ -200,7 +200,10 @@ def register_company(path: str | Path, company_name: str, email: str, password: 
             raise IdentityError("An account with this email already exists")
         now = _now().isoformat()
         conn.execute("INSERT INTO tenants VALUES (?, ?, ?)", (tenant_id, name, now))
-        conn.execute("INSERT INTO users VALUES (?, ?, ?, ?, 1)", (user_id, email, encoded, now))
+        conn.execute(
+            "INSERT INTO users (id,email,password_hash,created_at,is_active) VALUES (?,?,?,?,1)",
+            (user_id, email, encoded, now),
+        )
         conn.execute("INSERT INTO memberships VALUES (?, ?, 'owner', ?)", (tenant_id, user_id, now))
         token = _new_session(conn, user_id, tenant_id)
         _audit(conn, tenant_id, user_id, "company.registered", subject_user_id=user_id)
