@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+
+import pytest
+
 from app.services import postgres_account_tokens as tokens
+from app.services.identity import IdentityError
 
 
 class Cursor:
@@ -57,8 +61,6 @@ def test_email_verification_rejects_missing_tenant_before_database(monkeypatch):
     def fail(*args, **kwargs):
         raise AssertionError("database should not be reached")
     monkeypatch.setattr(tokens, "identity_transaction", fail)
-    from app.services.identity import IdentityError
-    import pytest
     with pytest.raises(IdentityError, match="tenant_id"):
         tokens.issue_postgres_email_verification(
             "postgresql://x:y@localhost/db", "person@example.com", " "
