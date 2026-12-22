@@ -23,7 +23,7 @@ Apply `db/migrations/postgresql/0006_identity_membership_service_grants.sql` usi
 - Invitation acceptance requires an explicit tenant ID; the API must obtain it from a trusted tenant selection/context, not by bypassing RLS.
 - Platform-wide roles remain separate and are not assignable through tenant membership endpoints.
 - No owner transfer workflow is implemented.
-- Existing-account invitation acceptance verifies the password; MFA enforcement must be added at the API boundary or integrated with a complete re-authentication flow before public exposure.
+- Existing-account invitation acceptance verifies the password and, when MFA is enabled, requires and consumes a valid TOTP or recovery code in the same transaction before issuing a session. The API must pass the MFA code and encryption key securely.
 - No live PostgreSQL concurrency/RLS integration test has been run in this change.
 
 ## Release gates
