@@ -1,8 +1,8 @@
-"""Real Redis integration tests for AXIS v2.6 authentication throttling.
+"""Real Redis integration tests for atomic AXIS v2.6 authentication throttling.
 
-Run with AXIS_REDIS_TEST_URL pointing at a disposable Redis instance.
-These tests use independent Redis client instances against the same server;
-they do not claim to simulate separate OS processes or production topology.
+Run against an isolated disposable Redis server using AXIS_REDIS_TEST_URL.
+These tests use independent client instances and concurrent coroutines against
+one Redis server; they do not claim multi-process or production topology tests.
 """
 from __future__ import annotations
 
@@ -80,9 +80,9 @@ def test_real_redis_enforces_identity_threshold_and_ttl(redis_test_url):
     async def inspect():
         client = Redis.from_url(redis_test_url, decode_responses=True)
         try:
-            keys = await client.keys("axis:rl:login:identity:*")
+            keys = await client.keys("axis:rl:{login}:identity:*")
             assert len(keys) == 1
-            assert await client.get(keys[0]) == "6"
+            assert await client.get(keys[0]) == "5"
             ttl = await client.pttl(keys[0])
             assert 0 < ttl <= rate_limiting._WINDOW_MS
         finally:
@@ -91,24 +91,48 @@ def test_real_redis_enforces_identity_threshold_and_ttl(redis_test_url):
     _run(inspect())
 
 
-def test_independent_redis_clients_share_the_same_counter(redis_test_url):
+def test_concurrent_independent_clients_share_atomic_counter(redis_test_url):
     email = f"multi-client-{uuid.uuid4().hex}@example.test"
 
     async def run_requests():
-        # Each request creates and closes its own Redis client through the
-        # production limiter; all clients share the same Redis server.
-        results = await asyncio.gather(
+        return await asyncio.gather(
             *[
                 rate_limiting.enforce_login_rate_limit(_request(), email)
-                for _ in range(6)
+                for _ in range(12)
             ],
             return_exceptions=True,
         )
-        return results
 
     results = _run(run_requests())
-    assert sum(isinstance(item, HTTPException) and item.status_code == 429 for item in results) == 1
     assert sum(item is None for item in results) == 5
+    assert sum(
+        isinstance(item, HTTPException) and item.status_code == 429
+        for item in results
+    ) == 7
+
+
+def test_blocked_identity_does_not_consume_other_identity_network_bucket(redis_test_url):
+    first = f"identity-a-{uuid.uuid4().hex}@example.test"
+    second = f"identity-b-{uuid.uuid4().hex}@example.test"
+    peer = "198.51.100.35"
+
+    for _ in range(5):
+        _run(rate_limiting.enforce_login_rate_limit(_request(peer=peer), first))
+
+    # Same peer is still below its 30-attempt network threshold. A new identity
+    # should be admitted even though the first identity is exhausted.
+    _run(rate_limiting.enforce_login_rate_limit(_request(peer=peer), second))
+
+    async def inspect():
+        client = Redis.from_url(redis_test_url, decode_responses=True)
+        try:
+            keys = await client.keys("axis:rl:{login}:network:*")
+            assert len(keys) == 1
+            assert await client.get(keys[0]) == "6"
+        finally:
+            await client.aclose()
+
+    _run(inspect())
 
 
 def test_mfa_confirmation_uses_separate_real_redis_namespace(redis_test_url):
@@ -132,7 +156,7 @@ def test_forwarded_headers_do_not_replace_direct_peer_address(redis_test_url):
     async def inspect():
         client = Redis.from_url(redis_test_url, decode_responses=True)
         try:
-            keys = await client.keys("axis:rl:login:network:*")
+            keys = await client.keys("axis:rl:{login}:network:*")
             assert len(keys) == 1
             expected = rate_limiting._digest("198.51.100.21")
             assert keys[0].endswith(expected)
