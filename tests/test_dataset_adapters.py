@@ -3,12 +3,18 @@ import hashlib
 import pytest
 
 from app.services.dataset_adapters import load_mapped_csv
-from app.services.dataset_licensing import DatasetRightsReview, RightsStatus
+from app.services.dataset_licensing import (
+    DatasetRightsReview,
+    RightsStatus,
+    sign_rights_review,
+)
+
+TEST_SIGNING_KEY = b"synthetic-test-signing-key-32-bytes-minimum"
 
 
 def approved_review(path):
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    return DatasetRightsReview(
+    review = DatasetRightsReview(
         status=RightsStatus.COMMERCIAL_APPROVED,
         dataset_title="Synthetic test fixture",
         source_url="https://example.invalid/test-fixture",
@@ -24,6 +30,7 @@ def approved_review(path):
         reviewer="AXIS test suite",
         reviewed_at="2026-12-22",
     )
+    return sign_rights_review(review, TEST_SIGNING_KEY)
 
 
 def mapping():
@@ -35,6 +42,17 @@ def mapping():
     }
 
 
+def load(path, **kwargs):
+    return load_mapped_csv(
+        path,
+        dataset_id=kwargs.pop("dataset_id", "test"),
+        columns=kwargs.pop("columns", mapping()),
+        rights_review=kwargs.pop("rights_review", approved_review(path)),
+        rights_signing_key=kwargs.pop("rights_signing_key", TEST_SIGNING_KEY),
+        **kwargs,
+    )
+
+
 def test_mapped_csv_normalizes_columns_and_current_sign(tmp_path):
     path = tmp_path / "source.csv"
     path.write_text(
@@ -43,11 +61,10 @@ def test_mapped_csv_normalizes_columns_and_current_sign(tmp_path):
         "11,359,-6,25,3.59,3.60\n",
         encoding="utf-8",
     )
-    adapted = load_mapped_csv(
+    adapted = load(
         path,
         dataset_id="test-hybrid",
         columns={
-            **mapping(),
             "timestamp_s": "time",
             "pack_voltage_v": "voltage",
             "pack_current_a": "current",
@@ -55,7 +72,6 @@ def test_mapped_csv_normalizes_columns_and_current_sign(tmp_path):
         },
         cell_voltage_columns=("c1", "c2"),
         current_sign=-1.0,
-        rights_review=approved_review(path),
     )
     assert adapted.samples[0].timestamp_s == 10
     assert adapted.samples[0].pack_current_a == 5
@@ -68,16 +84,14 @@ def test_mapped_csv_applies_unit_scales(tmp_path):
         "t,v,i,temp\n0,360000,10000,250\n1,359000,10000,260\n",
         encoding="utf-8",
     )
-    adapted = load_mapped_csv(
+    adapted = load(
         path,
         dataset_id="scaled",
-        columns=mapping(),
         scales={
             "pack_voltage_v": 0.001,
             "pack_current_a": 0.001,
             "pack_temperature_c": 0.1,
         },
-        rights_review=approved_review(path),
     )
     assert adapted.samples[0].pack_voltage_v == 360
     assert adapted.samples[0].pack_current_a == 10
@@ -88,137 +102,106 @@ def test_mapped_csv_rejects_missing_source_column(tmp_path):
     path = tmp_path / "source.csv"
     path.write_text("t,v\n0,360\n1,359\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Source columns not found"):
-        load_mapped_csv(
-            path,
-            dataset_id="bad",
-            columns=mapping(),
-            rights_review=approved_review(path),
-        )
+        load(path)
 
 
 def test_mapped_csv_rejects_non_monotonic_timestamps(tmp_path):
     path = tmp_path / "source.csv"
-    path.write_text(
-        "t,v,i,temp\n0,360,1,25\n0,359,1,25\n",
-        encoding="utf-8",
-    )
+    path.write_text("t,v,i,temp\n0,360,1,25\n0,359,1,25\n", encoding="utf-8")
     with pytest.raises(ValueError, match="strictly increasing"):
-        load_mapped_csv(
-            path,
-            dataset_id="bad-time",
-            columns=mapping(),
-            rights_review=approved_review(path),
-        )
+        load(path)
 
 
 def test_mapped_csv_rejects_unsupported_current_sign(tmp_path):
     path = tmp_path / "source.csv"
-    path.write_text(
-        "t,v,i,temp\n0,360,1,25\n1,359,1,25\n",
-        encoding="utf-8",
-    )
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
     with pytest.raises(ValueError, match="current_sign"):
-        load_mapped_csv(
-            path,
-            dataset_id="bad-sign",
-            columns=mapping(),
-            current_sign=0,
-            rights_review=approved_review(path),
-        )
+        load(path, current_sign=0)
 
 
 def test_commercial_adapter_denies_missing_rights_review(tmp_path):
     path = tmp_path / "source.csv"
-    path.write_text(
-        "t,v,i,temp\n0,360,1,25\n1,359,1,25\n",
-        encoding="utf-8",
-    )
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
     with pytest.raises(PermissionError, match="No dataset rights review"):
-        load_mapped_csv(path, dataset_id="unapproved", columns=mapping())
+        load_mapped_csv(path, dataset_id="unapproved", columns=mapping(),
+                        rights_signing_key=TEST_SIGNING_KEY)
+
+
+def test_commercial_adapter_denies_missing_signing_key(tmp_path):
+    path = tmp_path / "source.csv"
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
+    with pytest.raises(PermissionError, match="signing key is unavailable"):
+        load(path, rights_signing_key=None)
 
 
 def test_commercial_adapter_denies_hash_mismatch(tmp_path):
     path = tmp_path / "source.csv"
-    path.write_text(
-        "t,v,i,temp\n0,360,1,25\n1,359,1,25\n",
-        encoding="utf-8",
-    )
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
     review = approved_review(path)
     path.write_text(path.read_text() + "2,358,1,25\n", encoding="utf-8")
     with pytest.raises(PermissionError, match="SHA-256"):
-        load_mapped_csv(
-            path,
-            dataset_id="tampered",
-            columns=mapping(),
-            rights_review=review,
-        )
+        load(path, rights_review=review)
 
 
 def test_commercial_adapter_denies_research_only_status(tmp_path):
     path = tmp_path / "source.csv"
-    path.write_text(
-        "t,v,i,temp\n0,360,1,25\n1,359,1,25\n",
-        encoding="utf-8",
-    )
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
     review = approved_review(path)
-    review = DatasetRightsReview(
-        **{**review.__dict__, "status": RightsStatus.RESEARCH_ONLY}
+    review = sign_rights_review(
+        DatasetRightsReview(**{**review.__dict__, "status": RightsStatus.RESEARCH_ONLY}),
+        TEST_SIGNING_KEY,
     )
     with pytest.raises(PermissionError, match="not approved"):
-        load_mapped_csv(
-            path,
-            dataset_id="research-only",
-            columns=mapping(),
-            rights_review=review,
-        )
+        load(path, rights_review=review)
 
 
 def test_commercial_adapter_denies_noncommercial_licence(tmp_path):
     path = tmp_path / "source.csv"
-    path.write_text(
-        "t,v,i,temp\n0,360,1,25\n1,359,1,25\n",
-        encoding="utf-8",
-    )
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
     review = approved_review(path)
-    review = DatasetRightsReview(**{**review.__dict__, "licence_id": "CC-BY-NC-4.0"})
+    review = sign_rights_review(
+        DatasetRightsReview(**{**review.__dict__, "licence_id": "CC-BY-NC-4.0",
+                               "approval_signature": ""}),
+        TEST_SIGNING_KEY,
+    )
     with pytest.raises(PermissionError, match="written commercial permission"):
-        load_mapped_csv(
-            path,
-            dataset_id="nc-dataset",
-            columns=mapping(),
-            rights_review=review,
-        )
+        load(path, rights_review=review)
 
 
 def test_commercial_adapter_denies_unrecognized_status(tmp_path):
     path = tmp_path / "source.csv"
-    path.write_text(
-        "t,v,i,temp\n0,360,1,25\n1,359,1,25\n",
-        encoding="utf-8",
-    )
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
     review = approved_review(path)
     review = DatasetRightsReview(**{**review.__dict__, "status": "COMMERCIAL_APPROVED"})
     with pytest.raises(PermissionError, match="recognized RightsStatus"):
-        load_mapped_csv(
-            path,
-            dataset_id="invalid-status",
-            columns=mapping(),
-            rights_review=review,
-        )
+        load(path, rights_review=review)
 
 
 def test_commercial_adapter_denies_malformed_hash(tmp_path):
     path = tmp_path / "source.csv"
-    path.write_text(
-        "t,v,i,temp\n0,360,1,25\n1,359,1,25\n",
-        encoding="utf-8",
-    )
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
     review = approved_review(path)
-    review = DatasetRightsReview(**{**review.__dict__, "source_sha256": "not-a-hash"})
+    review = sign_rights_review(
+        DatasetRightsReview(**{**review.__dict__, "source_sha256": "not-a-hash",
+                               "approval_signature": ""}),
+        TEST_SIGNING_KEY,
+    )
     with pytest.raises(PermissionError, match="valid SHA-256"):
-        load_mapped_csv(
-            path,
-            dataset_id="bad-hash",
-            columns=mapping(),
-            rights_review=review,
-        )
+        load(path, rights_review=review)
+
+
+def test_commercial_adapter_denies_tampered_approval_record(tmp_path):
+    path = tmp_path / "source.csv"
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
+    review = approved_review(path)
+    altered = DatasetRightsReview(**{**review.__dict__, "commercial_purpose": "Changed"})
+    with pytest.raises(PermissionError, match="signature is invalid"):
+        load(path, rights_review=altered)
+
+
+def test_commercial_adapter_denies_short_signing_key(tmp_path):
+    path = tmp_path / "source.csv"
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
+    review = approved_review(path)
+    with pytest.raises(ValueError, match="at least 32 bytes"):
+        load(path, rights_signing_key=b"short")
