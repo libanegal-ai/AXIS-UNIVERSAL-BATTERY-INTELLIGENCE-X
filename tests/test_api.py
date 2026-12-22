@@ -42,7 +42,7 @@ def test_telemetry_api_analyzes_csv_with_valid_key(monkeypatch):
     assert payload["report"]["sample_count"] == 2
     assert payload["report"]["discharge_capacity_ah"] == 1.0
     assert payload["report"]["soh_status"] == "ESTIMATED_FROM_THIS_EXPORT"
-    assert "not an OEM diagnosis" in payload["notice"]
+    assert "Not an OEM diagnosis" in payload["notice"]
 
 
 def test_telemetry_api_rejects_non_csv_upload(monkeypatch):
