@@ -201,3 +201,33 @@ def revoke_dataset_approval(
         actor_id=actor_id,
         payload={"approval_signature": approval_signature, "reason": reason.strip()},
     )
+
+
+def assert_approval_active(
+    database_path: str | Path,
+    signing_key: bytes,
+    approval_signature: str,
+) -> None:
+    """Fail closed unless this exact approval is active in the verified audit log."""
+    verification = verify_trust_chain(database_path, signing_key)
+    if not verification["valid"]:
+        raise AdminTrustError("Rights audit chain is invalid; dataset use denied")
+    connection = _connect(database_path)
+    try:
+        rows = connection.execute(
+            "SELECT event_type, payload_json FROM trust_events ORDER BY sequence"
+        ).fetchall()
+    finally:
+        connection.close()
+
+    active = False
+    for row in rows:
+        payload = json.loads(row["payload_json"])
+        if payload.get("approval_signature") != approval_signature:
+            continue
+        if row["event_type"] == "DATASET_RIGHTS_APPROVED":
+            active = True
+        elif row["event_type"] == "DATASET_RIGHTS_REVOKED":
+            active = False
+    if not active:
+        raise AdminTrustError("Dataset approval is absent or revoked; commercial use denied")
