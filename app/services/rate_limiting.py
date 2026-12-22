@@ -153,3 +153,18 @@ async def enforce_mfa_rate_limit(request: Request, user_id: str, action: str) ->
         identity_limit=5,
         network_limit=30,
     )
+
+
+async def enforce_account_action_rate_limit(
+    request: Request, identifier: str, action: str
+) -> None:
+    """Limit account-action token requests and consumption by identity and peer."""
+    if action not in {"verification_request", "verification_consume", "recovery_request", "recovery_consume"}:
+        raise ValueError("Unsupported account action rate-limit action")
+    await _enforce_shared_limit(
+        request,
+        identity=identifier.strip().lower(),
+        namespace=f"account:{action}",
+        identity_limit=5,
+        network_limit=30,
+    )

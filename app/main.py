@@ -4,6 +4,7 @@ from fastapi import FastAPI, Header, HTTPException, Response
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from app.api.account_pages import router as account_pages_router
 from app.api.routes import router
 from app.api.tenant_telemetry import router as tenant_telemetry_router
 from app.config import settings
@@ -46,6 +47,7 @@ app = FastAPI(
 )
 
 app.include_router(router)
+app.include_router(account_pages_router)
 app.include_router(tenant_telemetry_router)
 
 

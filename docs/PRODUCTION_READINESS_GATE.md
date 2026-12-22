@@ -17,7 +17,7 @@ The current repository still has pilot-grade components that must be replaced or
 
 1. Identity, memberships, invitations and identity audit use SQLite. They need a supported PostgreSQL production design, migrations, transactional concurrency tests, backup/restore and tenant isolation validation.
 2. Admin trust/review storage uses SQLite and is not independent immutable audit storage.
-3. Email verification, secure account recovery and invitation delivery are not implemented as production workflows.
+3. Email-verification and password-recovery token services and API routes now exist, but they are not production-complete: login does not enforce verified email, first-party verification/reset pages now exist, invitation delivery remains manual, and provider delivery monitoring/bounce handling are outstanding.
 4. The API has not had an independent threat model, code review or penetration test.
 5. No production infrastructure, secret manager, TLS termination, WAF/rate-based edge controls, managed Redis or managed PostgreSQL have been provisioned or validated.
 6. No tested deployment, rollback, incident response, disaster recovery, RPO/RTO or on-call process has been approved.
@@ -33,6 +33,8 @@ Supply all secrets through a secret manager. Never commit real values:
 - `AXIS_RIGHTS_SIGNING_KEY`: high-entropy signing key held separately from the database.
 - `API_KEY`: only if the API-key pilot endpoint remains enabled; prefer scoped, revocable credentials before customer launch.
 - `AXIS_TENANT_DATABASE_URL`: managed PostgreSQL URL with a restricted non-owner, non-superuser, non-BYPASSRLS role.
+- `AXIS_PUBLIC_APP_URL`: trusted HTTPS application origin used for account-action links; never derive it from request headers.
+- `AXIS_EMAIL_SMTP_HOST`, `AXIS_EMAIL_SMTP_PORT`, `AXIS_EMAIL_FROM`, exactly one of `AXIS_EMAIL_USE_SSL` / `AXIS_EMAIL_USE_STARTTLS`, and paired SMTP credentials if authentication is required.
 - `AXIS_IDENTITY_DB_PATH` and `AXIS_ADMIN_DB_PATH`: currently SQLite pilot paths; production readiness must remain blocked until the SQLite-backed stores are migrated and verified.
 
 See `.env.production.example` for names only. Do not copy placeholder values into a live environment.
@@ -63,3 +65,8 @@ A green CI run proves only that the tested code passed those tests. It does not 
 ## CI correction note
 
 The first v2.7 CI attempt passed compilation and all tests (100 passed, 5 skipped) but Ruff identified import ordering and an overly broad Redis exception handler. Both findings were corrected in the subsequent commit. A fresh CI run on the corrected head is required before accepting this PR.
+
+
+## v2.10 account email workflow update
+
+The repository now contains purpose-bound single-use verification and password-reset tokens, rate-limited API request/confirmation endpoints, and TLS SMTP link submission. This is a functional pilot foundation, not a production identity release. The readiness gate now checks the HTTPS public origin, SMTP host/sender, TLS-mode selection, and paired SMTP credentials. Verified-email login enforcement, frontend pages, provider monitoring, bounce/suppression handling, PostgreSQL identity runtime, and independent review remain release blockers.
