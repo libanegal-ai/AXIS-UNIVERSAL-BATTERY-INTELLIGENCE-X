@@ -49,8 +49,6 @@ def test_audit_hash_is_deterministic_for_identical_event_payload():
         "occurred_at": "2026-12-23T00:00:00+00:00",
         "metadata": {},
     }
-    from app.services.postgres_identity_runtime import _append_audit
-
     # Exercise the canonical digest contract without a live database.
     import hashlib
     import json
