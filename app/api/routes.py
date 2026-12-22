@@ -353,7 +353,7 @@ def _send_account_action_email(email: str, token: str, *, purpose: str) -> None:
         subject = "Reset your AXIS account password"
         action = "reset your AXIS account password"
     text_body = (
-        f"Use this secure link to {action}:\\n{link}\\n\\n"
+        f"Use this secure link to {action}:\n{link}\n\n"
         "This link expires in 30 minutes and can be used once. "
         "If you did not request this message, you can ignore it."
     )
