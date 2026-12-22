@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from uuid import uuid4
 
 import psycopg
@@ -11,7 +13,16 @@ import pytest
 from app.services.identity import IdentityError
 from app.services.mfa import _totp
 from app.services.postgres_identity import identity_transaction
-from app.services.postgres_identity_auth import authenticate_postgres
+from app.services.postgres_identity_auth import (
+    authenticate_postgres,
+    list_postgres_sessions,
+    revoke_all_postgres_sessions,
+    revoke_postgres_session,
+)
+from app.services.postgres_memberships import (
+    accept_postgres_invitation,
+    create_postgres_invitation,
+)
 from app.services.postgres_account_tokens import (
     issue_postgres_password_reset,
     reset_postgres_password,
@@ -240,3 +251,101 @@ def test_live_password_recovery_is_tenant_bound_single_use_and_revokes_only_targ
         account["tenant_id"],
     )
     assert new_login["tenant_id"] == account["tenant_id"]
+
+
+
+def test_live_invitation_acceptance_is_single_winner_under_concurrent_requests():
+    owner_account = _register("invitation-owner")
+    owner = authenticate_postgres(IDENTITY_URL, owner_account["access_token"])
+    invite_email = f"axis-invite-{uuid4().hex}@example.invalid"
+    invitation = create_postgres_invitation(
+        IDENTITY_URL, owner, invite_email, "technician"
+    )
+    barrier = Barrier(2)
+
+    def accept_once():
+        barrier.wait(timeout=10)
+        try:
+            return accept_postgres_invitation(
+                IDENTITY_URL, invitation["invitation_token"],
+                owner_account["tenant_id"], "CI-Only-Invite-Password-2026!",
+            )
+        except IdentityError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(lambda _: accept_once(), range(2)))
+
+    accepted = [result for result in results if result is not None]
+    rejected = [result for result in results if result is None]
+    assert len(accepted) == 1
+    assert len(rejected) == 1
+
+    with identity_transaction(
+        IDENTITY_URL, tenant_id=owner_account["tenant_id"]
+    ) as connection:
+        member_rows = connection.execute(
+            """SELECT m.user_id, m.role
+               FROM axis.identity_memberships m
+               JOIN axis.identity_users u ON u.id=m.user_id
+               WHERE m.tenant_id=%s AND u.email=%s""",
+            (owner_account["tenant_id"], invite_email),
+        ).fetchall()
+        assert len(member_rows) == 1
+        assert member_rows[0]["role"] == "technician"
+        session_count = connection.execute(
+            """SELECT count(*) AS count FROM axis.identity_sessions
+               WHERE tenant_id=%s AND user_id=%s""",
+            (owner_account["tenant_id"], member_rows[0]["user_id"]),
+        ).fetchone()["count"]
+        consumed = connection.execute(
+            """SELECT consumed_at FROM axis.identity_invitations
+               WHERE tenant_id=%s AND token_hash=%s""",
+            (
+                owner_account["tenant_id"],
+                hashlib.sha256(invitation["invitation_token"].encode()).hexdigest(),
+            ),
+        ).fetchone()
+    assert session_count == 1
+    assert consumed is not None and consumed["consumed_at"] is not None
+
+
+def test_live_session_listing_single_revoke_and_revoke_all_are_tenant_scoped():
+    account = _register("sessions")
+    second_login = login_postgres(
+        IDENTITY_URL, account["email"], "CI-Only-Strong-Password-2026!",
+        account["tenant_id"],
+    )
+    principal = authenticate_postgres(IDENTITY_URL, second_login["access_token"])
+
+    sessions = list_postgres_sessions(
+        IDENTITY_URL, principal=principal, current_token=second_login["access_token"]
+    )
+    assert len(sessions) == 2
+    assert sum(1 for item in sessions if item["is_current"]) == 1
+    assert all("token_hash" not in item for item in sessions)
+
+    assert revoke_postgres_session(
+        IDENTITY_URL, account["access_token"], tenant_id=account["tenant_id"]
+    )
+    assert not revoke_postgres_session(
+        IDENTITY_URL, account["access_token"], tenant_id=account["tenant_id"]
+    )
+    with pytest.raises(IdentityError, match="invalid or expired"):
+        authenticate_postgres(IDENTITY_URL, account["access_token"])
+
+    revoked_count = revoke_all_postgres_sessions(
+        IDENTITY_URL, principal=principal
+    )
+    assert revoked_count == 1
+    with identity_transaction(
+        IDENTITY_URL, tenant_id=account["tenant_id"]
+    ) as connection:
+        remaining = connection.execute(
+            """SELECT count(*) AS count FROM axis.identity_sessions
+               WHERE tenant_id=%s AND user_id=%s""",
+            (account["tenant_id"], account["user_id"]),
+        ).fetchone()["count"]
+    assert remaining == 0
+    with pytest.raises(IdentityError, match="invalid or expired"):
+        authenticate_postgres(IDENTITY_URL, second_login["access_token"])
