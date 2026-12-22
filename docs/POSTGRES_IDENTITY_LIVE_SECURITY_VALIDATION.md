@@ -1,4 +1,4 @@
-# PostgreSQL Identity Live Security Validation — v2.27
+# PostgreSQL Identity Live Security Validation — v2.28
 
 ## Purpose
 
@@ -99,6 +99,10 @@ concurrency test exercises two competing accept requests against the same row
 lock in the disposable database; it is not a proof of every possible distributed
 failure mode. The tests confirm the current service primitives; they do not
 constitute an external penetration test or formal cryptographic review.
+
+## PostgreSQL identity HTTP route checks
+
+The API test suite also exercises the opt-in HTTP router: disabled mode returns 404, enabled mode without a PostgreSQL DSN returns 503 without a SQLite fallback, and login dispatches to the PostgreSQL service with the caller-supplied tenant ID and MFA code. These route tests use synthetic fixtures and mocked service boundaries; they are not live HTTP-to-PostgreSQL end-to-end tests.
 
 ## Scope and limits
 
