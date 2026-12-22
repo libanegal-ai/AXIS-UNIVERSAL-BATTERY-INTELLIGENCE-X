@@ -26,11 +26,11 @@ class FakeConnection:
 
     def execute(self, query, params=()):
         self.calls.append((query, params))
-        if "SELECT tenant_id, user_id" in query:
+        if "s.tenant_id, s.user_id" in query or "SELECT tenant_id, user_id" in query:
             return FakeCursor(self.session)
         if "SELECT u.id AS user_id" in query:
             return FakeCursor(self.principal_row)
-        if "SELECT token_hash, created_at, expires_at" in query:
+        if "s.token_hash, s.created_at, s.expires_at" in query or "SELECT token_hash, created_at, expires_at" in query:
             return FakeCursor(rows=self.rows)
         if "DELETE FROM axis.identity_sessions" in query:
             return FakeCursor(rowcount=self.rowcount)
