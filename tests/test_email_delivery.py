@@ -86,7 +86,7 @@ def test_header_injection_is_rejected():
         send_email(
             config(),
             recipient="person@example.invalid",
-            subject="Hello\\r\\nBcc: attacker@example.invalid",
+            subject="Hello\r\nBcc: attacker@example.invalid",
             text_body="Body",
         )
 
