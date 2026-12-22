@@ -2,12 +2,6 @@
 BEGIN;
 SET LOCAL ROLE axis_app;
 
-INSERT INTO axis.identity_users (id,email,password_hash)
-VALUES
- ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','rls-a@example.invalid','test-hash-a'),
- ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','rls-b@example.invalid','test-hash-b')
-ON CONFLICT (id) DO NOTHING;
-
 SELECT set_config('axis.tenant_id','11111111-1111-4111-8111-111111111111',true);
 INSERT INTO axis.tenants(id,name)
 VALUES ('11111111-1111-4111-8111-111111111111','RLS Tenant A')
