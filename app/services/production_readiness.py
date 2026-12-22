@@ -32,9 +32,11 @@ def production_blockers(config: Any) -> list[str]:
 
     # Identity and admin trust still use SQLite in this engineering pilot.
     blockers.append("identity and admin trust stores are SQLite pilot infrastructure")
+    if not getattr(config, "AXIS_REQUIRE_VERIFIED_EMAIL", False):
+        blockers.append("AXIS_REQUIRE_VERIFIED_EMAIL must be enabled for production")
     blockers.append(
         "email verification and account recovery are not production-complete "
-        "(verified-email login enforcement and delivery operations remain outstanding)"
+        "(delivery operations and end-to-end operational evidence remain outstanding)"
     )
     public_url = getattr(config, "AXIS_PUBLIC_APP_URL", None) or ""
     if not public_url.startswith("https://"):
