@@ -1,3 +1,4 @@
+# ruff: noqa: I001
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
@@ -121,8 +122,10 @@ def test_email_provider_error_does_not_change_public_request_response(
     db = _configure_account_email(tmp_path, monkeypatch)
     register_company(db, "AXIS Test Fleet", "owner@example.com", PASSWORD)
 
+    from app.services.email_delivery import EmailDeliveryError
+
     def failing_send(*args, **kwargs):
-        raise RuntimeError("provider internal diagnostic")
+        raise EmailDeliveryError("provider internal diagnostic")
 
     monkeypatch.setattr("app.services.email_delivery.send_email", failing_send)
     known = client.post(
