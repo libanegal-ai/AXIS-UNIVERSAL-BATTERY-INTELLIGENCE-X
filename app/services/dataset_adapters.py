@@ -42,6 +42,7 @@ def load_mapped_csv(
     scales: Mapping[str, float] | None = None,
     current_sign: float = 1.0,
     rights_review: DatasetRightsReview | None = None,
+    rights_signing_key: bytes | None = None,
 ) -> AdaptedDataset:
     """Load CSV with an explicit source mapping and commercial rights gate.
 
@@ -53,7 +54,7 @@ def load_mapped_csv(
     missing = required - set(columns)
     if missing:
         raise ValueError("Missing AXIS column mappings: " + ", ".join(sorted(missing)))
-    assert_commercial_use_allowed(source, rights_review)
+    assert_commercial_use_allowed(source, rights_review, rights_signing_key)
     if current_sign not in (-1.0, 1.0):
         raise ValueError("current_sign must be +1.0 or -1.0")
     scale_map = dict(scales or {})
