@@ -219,3 +219,18 @@ def test_commercial_adapter_denies_short_signing_key(tmp_path):
     review = approved_review(path)
     with pytest.raises(PermissionError, match="signing key is unavailable"):
         load(path, rights_signing_key=b"short")
+
+
+
+def test_mapped_csv_enforces_file_size_limit(tmp_path):
+    path = tmp_path / "large.csv"
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="maximum file size"):
+        load(path, max_file_bytes=5)
+
+
+def test_mapped_csv_enforces_sample_count_limit(tmp_path):
+    path = tmp_path / "many.csv"
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="maximum sample count"):
+        load(path, max_samples=1)
