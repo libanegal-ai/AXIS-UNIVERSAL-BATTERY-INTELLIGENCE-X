@@ -16,6 +16,7 @@ dependencies = [
     "psycopg[binary]",
     "python-multipart",
     "cryptography>=42",
+    "redis>=5.0",
 ]
 
 [project.optional-dependencies]
