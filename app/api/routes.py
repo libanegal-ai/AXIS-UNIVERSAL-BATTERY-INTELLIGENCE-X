@@ -14,7 +14,6 @@ from pydantic import BaseModel, Field
 from app.config import settings
 from app.services.admin_trust import (
     AdminTrustError,
-    authenticate_admin,
     issue_dataset_approval,
     revoke_dataset_approval,
     verify_trust_chain,
@@ -24,6 +23,7 @@ from app.services.identity import (
     IdentityError,
     accept_invitation,
     invite_member,
+    has_platform_role,
     list_audit_events,
     list_members,
     register_company,
@@ -59,23 +59,23 @@ async def require_api_key(x_axis_api_key: str | None = Header(default=None)) -> 
 
 
 async def require_admin(authorization: str | None = Header(default=None)) -> str:
-    """Authenticate one configured administrator and return server-side actor ID."""
-    token = authorization.partition(" ")[2] if authorization else None
-    scheme = authorization.partition(" ")[0] if authorization else ""
-    if scheme.lower() != "bearer" or not authenticate_admin(
-        token, settings.AXIS_ADMIN_API_TOKEN
+    """Require a centrally provisioned dataset-rights reviewer identity."""
+    principal = _identity_principal(authorization)
+    if not has_platform_role(
+        settings.AXIS_IDENTITY_DB_PATH, principal.user_id, "dataset_rights_reviewer"
+    ) and not has_platform_role(
+        settings.AXIS_IDENTITY_DB_PATH, principal.user_id, "platform_security_admin"
     ):
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or missing administrator credentials",
-            headers={"WWW-Authenticate": "Bearer"},
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="A centrally assigned dataset-rights reviewer privilege is required",
         )
-    if not settings.AXIS_ADMIN_ACTOR_ID or not settings.AXIS_RIGHTS_SIGNING_KEY:
+    if not settings.AXIS_RIGHTS_SIGNING_KEY:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Admin actor identity or rights signing key is not configured",
+            detail="Rights signing key is not configured",
         )
-    return settings.AXIS_ADMIN_ACTOR_ID
+    return principal.user_id
 
 
 def _rights_key() -> bytes:
