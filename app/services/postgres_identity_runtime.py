@@ -23,19 +23,19 @@ from app.services.identity import (
 from app.services.postgres_identity import identity_transaction
 
 
+def _audit_hash(*, event_id: str, tenant_id: str, actor_user_id: str, action: str, occurred_at: str, metadata: dict) -> str:
+    canonical = json.dumps({"event_id": event_id, "tenant_id": tenant_id, "actor_user_id": actor_user_id, "action": action, "occurred_at": occurred_at, "metadata": metadata}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
 def _append_audit(connection, *, tenant_id: str, actor_user_id: str, action: str) -> None:
     event_id = str(uuid4())
     occurred_at = datetime.now(UTC)
     metadata = {}
-    canonical = json.dumps(
-        {
-            "event_id": event_id, "tenant_id": tenant_id,
-            "actor_user_id": actor_user_id, "action": action,
-            "occurred_at": occurred_at.isoformat(), "metadata": metadata,
-        },
-        sort_keys=True, separators=(",", ":"),
-    ).encode("utf-8")
-    digest = hashlib.sha256(canonical).hexdigest()
+    digest = _audit_hash(
+        event_id=event_id, tenant_id=tenant_id, actor_user_id=actor_user_id,
+        action=action, occurred_at=occurred_at.isoformat(), metadata=metadata,
+    )
     connection.execute(
         """
         INSERT INTO axis.identity_audit_events
