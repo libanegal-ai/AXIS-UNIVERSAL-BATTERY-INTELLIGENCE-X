@@ -36,7 +36,8 @@ schema owner:
 6. `0005_identity_email_token_grants.sql`
 7. `0006_identity_membership_service_grants.sql`
 8. `0007_platform_roles_governance.sql`
-9. Provision the isolated identity runtime login and grant membership in the
+9. `0008_identity_global_session_version.sql`
+10. Provision the isolated identity runtime login and grant membership in the
    non-login identity service role.
 
 The dedicated identity role has schema USAGE and INSERT permission on
@@ -67,10 +68,14 @@ assertions.
 - Rejected TOTP/recovery attempts leave the session count unchanged, validating
   that failed MFA does not commit a bearer session.
 - Password-reset token digests are stored instead of raw tokens.
+- Global password reset increments the identity user's authentication version;
+  session resolution requires each tenant session's version to match it.
 - A password-reset token cannot be applied in a different tenant context and
   remains usable for the correct tenant after that rejected attempt.
-- Successful password reset consumes the token once, changes the password and
-  revokes sessions only in the selected tenant; another tenant's session remains.
+- Successful password reset consumes the token once and changes the global
+  password while advancing the user's global authentication version.
+- Bearer sessions issued in every tenant before the reset are rejected after
+  the version advances; a stale session row in another tenant cannot authenticate.
 - Replayed password-reset tokens are rejected, the old password fails, and the
   new password authenticates successfully.
 
