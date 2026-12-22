@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from contextlib import suppress
 
 from fastapi import HTTPException, Request, status
 from redis.asyncio import Redis
@@ -15,8 +16,6 @@ from redis.exceptions import RedisError
 from app.config import settings
 
 _WINDOW_MS = 15 * 60 * 1000
-_MAX_ACCOUNT = 5
-_MAX_NETWORK = 30
 _SCRIPT = """
 local count = redis.call('INCR', KEYS[1])
 if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
@@ -35,8 +34,15 @@ def _client_network(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-async def enforce_login_rate_limit(request: Request, email: str) -> None:
-    """Limit login attempts by normalized account and direct peer address."""
+async def _enforce_shared_limit(
+    request: Request,
+    identity: str,
+    *,
+    namespace: str,
+    identity_limit: int,
+    network_limit: int,
+    window_ms: int = _WINDOW_MS,
+) -> None:
     redis_url = settings.AXIS_REDIS_URL
     if not redis_url:
         if settings.ENVIRONMENT.lower() == "production":
@@ -47,12 +53,14 @@ async def enforce_login_rate_limit(request: Request, email: str) -> None:
         return
 
     client = Redis.from_url(redis_url, decode_responses=True, socket_connect_timeout=2)
-    account_key = f"axis:rl:login:account:{_digest(email.strip().lower())}"
-    network_key = f"axis:rl:login:network:{_digest(_client_network(request))}"
+    keys = (
+        (f"axis:rl:{namespace}:identity:{_digest(identity)}", identity_limit),
+        (f"axis:rl:{namespace}:network:{_digest(_client_network(request))}", network_limit),
+    )
     try:
         blocked_ttls = []
-        for key, limit in ((account_key, _MAX_ACCOUNT), (network_key, _MAX_NETWORK)):
-            count, ttl = await client.eval(_SCRIPT, 1, key, _WINDOW_MS)
+        for key, limit in keys:
+            count, ttl = await client.eval(_SCRIPT, 1, key, window_ms)
             if int(count) > limit:
                 blocked_ttls.append(max(1, int(ttl)))
         if blocked_ttls:
@@ -71,4 +79,29 @@ async def enforce_login_rate_limit(request: Request, email: str) -> None:
                 detail="Authentication protection is temporarily unavailable",
             ) from exc
     finally:
-        await client.aclose()
+        with suppress(RedisError, OSError, TimeoutError):
+            await client.aclose()
+
+
+async def enforce_login_rate_limit(request: Request, email: str) -> None:
+    """Limit login attempts by normalized account and direct peer address."""
+    await _enforce_shared_limit(
+        request,
+        identity=email.strip().lower(),
+        namespace="login",
+        identity_limit=5,
+        network_limit=30,
+    )
+
+
+async def enforce_mfa_rate_limit(request: Request, user_id: str, action: str) -> None:
+    """Limit MFA enrollment/confirmation attempts per account and direct peer."""
+    if action not in {"enrol", "confirm"}:
+        raise ValueError("Unsupported MFA rate-limit action")
+    await _enforce_shared_limit(
+        request,
+        identity=user_id,
+        namespace=f"mfa:{action}",
+        identity_limit=5,
+        network_limit=30,
+    )
