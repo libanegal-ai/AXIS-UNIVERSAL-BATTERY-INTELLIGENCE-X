@@ -1,12 +1,12 @@
-# PostgreSQL Identity Live Security Validation — v2.26
+# PostgreSQL Identity Live Security Validation — v2.27
 
 ## Purpose
 
 This change extends the v2.24 disposable PostgreSQL 16 identity-plane validation
 with live MFA and password-recovery lifecycle checks. It verifies TOTP replay
 protection, one-time MFA recovery-code consumption, tenant-bound password reset,
-and target-tenant session revocation through the dedicated restricted identity
-runtime role.
+target-tenant session revocation, concurrent invitation acceptance and session
+lifecycle behavior through the dedicated restricted identity runtime role.
 
 ## CI database roles
 
@@ -73,6 +73,14 @@ assertions.
   revokes sessions only in the selected tenant; another tenant's session remains.
 - Replayed password-reset tokens are rejected, the old password fails, and the
   new password authenticates successfully.
+- Two concurrent accept attempts for the same invitation yield exactly one
+  accepted membership and one session; the invitation is consumed once.
+- Session listing exposes only non-secret metadata and correctly identifies the
+  current session.
+- Single-session revocation is idempotent; revoked bearer tokens no longer
+  authenticate.
+- Tenant-scoped revoke-all removes the remaining sessions for that user in the
+  selected tenant.
 
 The existing tenant RLS smoke test continues to validate tenant-owned battery,
 membership and audit-row isolation through the separate tenant application role.
@@ -86,10 +94,11 @@ key or valid second factor is unavailable.
 
 The live MFA test uses a CI-only encryption key and the password-recovery tests
 use synthetic accounts and random one-time tokens in the ephemeral database.
-They do not use customer credentials or production data. The tests confirm the
-current service primitives; they do not constitute an external penetration
-test, formal cryptographic review, or proof of every possible concurrent-request
-interleaving.
+They do not use customer credentials or production data. The invitation
+concurrency test exercises two competing accept requests against the same row
+lock in the disposable database; it is not a proof of every possible distributed
+failure mode. The tests confirm the current service primitives; they do not
+constitute an external penetration test or formal cryptographic review.
 
 ## Scope and limits
 
