@@ -29,11 +29,18 @@ local identity_limit = tonumber(ARGV[2])
 local network_limit = tonumber(ARGV[3])
 
 if identity_count >= identity_limit or network_count >= network_limit then
-    local identity_ttl = redis.call('PTTL', KEYS[1])
-    local network_ttl = redis.call('PTTL', KEYS[2])
-    if identity_ttl < 0 then identity_ttl = tonumber(ARGV[1]) end
-    if network_ttl < 0 then network_ttl = tonumber(ARGV[1]) end
-    return {0, math.max(identity_ttl, network_ttl)}
+    local retry_ttl = 0
+    if identity_count >= identity_limit then
+        local ttl = redis.call('PTTL', KEYS[1])
+        if ttl < 0 then ttl = tonumber(ARGV[1]) end
+        retry_ttl = math.max(retry_ttl, ttl)
+    end
+    if network_count >= network_limit then
+        local ttl = redis.call('PTTL', KEYS[2])
+        if ttl < 0 then ttl = tonumber(ARGV[1]) end
+        retry_ttl = math.max(retry_ttl, ttl)
+    end
+    return {0, retry_ttl}
 end
 
 local next_identity = redis.call('INCR', KEYS[1])
