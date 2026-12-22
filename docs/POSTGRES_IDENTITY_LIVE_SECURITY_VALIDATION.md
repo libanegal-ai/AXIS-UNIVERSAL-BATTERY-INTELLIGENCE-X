@@ -3,10 +3,10 @@
 ## Purpose
 
 This change extends the v2.24 disposable PostgreSQL 16 identity-plane validation
-with live MFA and password-recovery lifecycle checks. It verifies TOTP replay
+with live MFA, password-recovery, invitation-concurrency and session-lifecycle checks. It verifies TOTP replay
 protection, one-time MFA recovery-code consumption, tenant-bound password reset,
-and target-tenant session revocation through the dedicated restricted identity
-runtime role.
+global authentication-version invalidation, concurrent invitation acceptance and session
+lifecycle behavior through the dedicated restricted identity runtime role.
 
 ## CI database roles
 
@@ -70,8 +70,15 @@ assertions.
 - Password-reset token digests are stored instead of raw tokens.
 - Global password reset increments the identity user's authentication version;
   session resolution requires each tenant session's version to match it.
-- A password-reset token cannot be applied in a different tenant context and
-  remains usable for the correct tenant after that rejected attempt.
+- A password-reset token cannot be applied in a tenant where the user has no
+  membership and remains usable for the correct tenant after that rejected attempt.
+- Password reset increments the global user's `auth_version`; old bearer sessions
+  in every tenant fail authentication even if a stale row remains physically present.
+- A user with memberships and active sessions in two tenants loses both old
+  sessions after the global password reset; new login succeeds in both tenants.
+- Concurrent acceptance of one invitation produces exactly one accepted member
+  and one rejected request, with a single session and consumed invitation.
+- Session listing, single-session revocation and revoke-all are tenant-scoped.
 - Successful password reset consumes the token once and changes the global
   password while advancing the user's global authentication version.
 - Bearer sessions issued in every tenant before the reset are rejected after
