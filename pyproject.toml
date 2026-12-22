@@ -15,6 +15,7 @@ dependencies = [
     "sqlalchemy",
     "psycopg[binary]",
     "python-multipart",
+    "cryptography>=42",
 ]
 
 [project.optional-dependencies]
