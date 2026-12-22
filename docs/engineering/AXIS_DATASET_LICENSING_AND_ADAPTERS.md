@@ -95,4 +95,4 @@ The default licence allow-list is deliberately narrow: CC-BY-4.0 and CC0-1.0. Ot
 
 The SHA-256 check binds the approval record to the exact file bytes. Any changed file requires a new review. The gate is an engineering safeguard, not a substitute for legal review and not protection against a dishonest or incorrectly completed review record.
 
-Research-only processing must be explicitly marked commercial_use=False at the call site and must remain outside commercial builds, products, training and services. Do not use this bypass for commercial activity.
+The current CSV adapter has no rights-check bypass: every import must supply an approved rights review. Synthetic test fixtures use explicit fixture-only review records in the automated tests. If a separate research workflow is ever required, it must be isolated from the commercial ingestion path rather than bypassing this gate.
