@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import pytest
+
+from app.services import postgres_identity_runtime as runtime
 
 from app.services.identity import IdentityError
 from app.services.postgres_identity_runtime import (
@@ -57,10 +61,6 @@ def test_audit_hash_is_deterministic_for_identical_event_payload():
     expected = hashlib.sha256(canonical).hexdigest()
     assert _audit_hash(**values) == expected
 
-
-from contextlib import contextmanager
-
-from app.services import postgres_identity_runtime as runtime
 
 
 class FakeCursor:
