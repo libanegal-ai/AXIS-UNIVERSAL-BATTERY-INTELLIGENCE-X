@@ -74,14 +74,14 @@ def load_telemetry_csv(source: str | Path) -> list[TelemetrySample]:
             raise ValueError("Missing required columns: " + ", ".join(sorted(missing)))
         malformed_cell_columns = [
             name for name in columns
-            if name.startswith("cell_voltage_") and not re.fullmatch(r"cell_voltage_\\d+_v", name)
+            if name.startswith("cell_voltage_") and not re.fullmatch(r"cell_voltage_\d+_v", name)
         ]
         if malformed_cell_columns:
             raise ValueError(
                 "Invalid cell-voltage column names: " + ", ".join(sorted(malformed_cell_columns))
             )
         cell_columns = sorted(
-            (name for name in columns if re.fullmatch(r"cell_voltage_\\d+_v", name)),
+            (name for name in columns if re.fullmatch(r"cell_voltage_\d+_v", name)),
             key=lambda name: int(name.removeprefix("cell_voltage_").removesuffix("_v")),
         )
         samples: list[TelemetrySample] = []
