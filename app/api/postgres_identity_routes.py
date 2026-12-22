@@ -220,7 +220,7 @@ async def login(payload: LoginRequest, request: Request):
             _database_url(), payload.email, payload.password, payload.tenant_id,
             mfa_code=payload.mfa_code,
             require_verified_email=settings.AXIS_REQUIRE_VERIFIED_EMAIL,
-            mfa_encryption_key=_mfa_key(),
+            mfa_encryption_key=settings.AXIS_MFA_ENCRYPTION_KEY,
             environment=_environment(),
         )
     except Exception as exc:
@@ -401,7 +401,7 @@ async def confirm_mfa(
     await enforce_mfa_rate_limit(request, principal.user_id, "postgres_confirm")
     try:
         codes = confirm_postgres_mfa(
-            _database_url(), principal, payload.code, settings.AXIS_MFA_ENCRYPTION_KEY,
+            _database_url(), principal, payload.code, _mfa_key(),
             environment=_environment(),
         )
         return {"enabled": True, "recovery_codes": codes}
