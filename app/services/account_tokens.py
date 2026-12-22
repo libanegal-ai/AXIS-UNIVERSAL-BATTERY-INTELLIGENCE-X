@@ -26,6 +26,7 @@ def _digest(token: str) -> str:
 def _ensure_schema(database_path: str | Path) -> None:
     conn = _connect(database_path)
     try:
+        conn.execute("BEGIN IMMEDIATE")
         columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()
         }
@@ -50,6 +51,9 @@ def _ensure_schema(database_path: str | Path) -> None:
                ON identity_action_tokens(user_id, purpose, expires_at)"""
         )
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -128,6 +132,17 @@ def verify_email(database_path: str | Path, token: str) -> bool:
             conn.rollback()
             return False
         conn.execute("UPDATE users SET email_verified=1 WHERE id=?", (row["user_id"],))
+        memberships = conn.execute(
+            "SELECT tenant_id FROM memberships WHERE user_id=?", (row["user_id"],)
+        ).fetchall()
+        for membership in memberships:
+            _audit(
+                conn,
+                membership["tenant_id"],
+                row["user_id"],
+                "account.email_verified",
+                subject_user_id=row["user_id"],
+            )
         conn.commit()
         return True
     except Exception:
