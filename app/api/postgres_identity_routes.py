@@ -57,6 +57,13 @@ def _environment() -> str:
     return settings.ENVIRONMENT
 
 
+def _mfa_key() -> str:
+    key = settings.AXIS_MFA_ENCRYPTION_KEY
+    if not key or len(key) < 32:
+        raise HTTPException(status_code=503, detail="MFA encryption key is not configured securely")
+    return key
+
+
 def _identity_failure(exc: Exception) -> HTTPException:
     if isinstance(exc, IdentityError):
         return HTTPException(status_code=401, detail=str(exc))
@@ -81,7 +88,7 @@ def _principal(authorization: str | None):
             _database_url(), token, environment=_environment(),
             require_verified_email=settings.AXIS_REQUIRE_VERIFIED_EMAIL,
         )
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
 
 
@@ -161,7 +168,7 @@ async def register_company(payload: RegisterRequest):
                 key: value for key, value in result.items() if key != "access_token"
             } | {"email_verification_required": True}
         return result
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
 
 
@@ -173,10 +180,10 @@ async def login(payload: LoginRequest, request: Request):
             _database_url(), payload.email, payload.password, payload.tenant_id,
             mfa_code=payload.mfa_code,
             require_verified_email=settings.AXIS_REQUIRE_VERIFIED_EMAIL,
-            mfa_encryption_key=settings.AXIS_MFA_ENCRYPTION_KEY,
+            mfa_encryption_key=_mfa_key(),
             environment=_environment(),
         )
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
 
 
@@ -201,7 +208,7 @@ async def create_invitation(
             _database_url(), principal, payload.email, payload.role,
             environment=_environment(),
         )
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
 
 
@@ -214,7 +221,7 @@ async def accept_invitation(payload: InvitationAcceptRequest):
             mfa_encryption_key=settings.AXIS_MFA_ENCRYPTION_KEY,
             environment=_environment(),
         )
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
 
 
@@ -223,9 +230,9 @@ async def members(authorization: Annotated[str | None, Header()] = None):
     principal = _principal(authorization)
     try:
         return {"members": list_postgres_members(
-            _database_url(), principal, environment=_environment()
+            _database_url(), principal=principal, environment=_environment()
         )}
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
 
 
@@ -241,7 +248,7 @@ async def update_member_role(
             environment=_environment(),
         )
         return {"updated": True}
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
 
 
@@ -254,7 +261,7 @@ async def revoke_member(
         revoke_postgres_member(
             _database_url(), principal, user_id, environment=_environment()
         )
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
 
 
@@ -270,7 +277,7 @@ async def request_email_verification(payload: TenantEmailRequest, request: Reque
         )
         if token:
             _send_account_action_email(payload.email.strip().lower(), token, purpose="email_verification")
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
     return {"message": "If the account is eligible, an email with next steps will be sent."}
 
@@ -284,7 +291,7 @@ async def confirm_email_verification(payload: EmailVerificationConfirmRequest, r
         verified = verify_postgres_email(
             _database_url(), payload.token, payload.tenant_id, environment=_environment()
         )
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
     if not verified:
         raise HTTPException(status_code=400, detail="The verification link is invalid or expired")
@@ -302,7 +309,7 @@ async def request_password_reset(payload: PasswordResetRequest, request: Request
         )
         if token:
             _send_account_action_email(payload.email.strip().lower(), token, purpose="password_reset")
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
     return {"message": "If the account is eligible, an email with next steps will be sent."}
 
@@ -317,7 +324,7 @@ async def confirm_password_reset(payload: PasswordResetConfirmRequest, request: 
             _database_url(), payload.token, payload.new_password, payload.tenant_id,
             environment=_environment(),
         )
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
     if not changed:
         raise HTTPException(status_code=400, detail="The reset link is invalid or expired for this company")
@@ -335,7 +342,7 @@ async def enrol_mfa(
             _database_url(), principal, settings.AXIS_MFA_ENCRYPTION_KEY,
             environment=_environment(),
         )
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
 
 
@@ -352,7 +359,7 @@ async def confirm_mfa(
             environment=_environment(),
         )
         return {"enabled": True, "recovery_codes": codes}
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
 
 
@@ -363,6 +370,6 @@ async def revoke_all_sessions(authorization: Annotated[str | None, Header()] = N
         revoked = revoke_all_postgres_sessions(
             _database_url(), principal, environment=_environment()
         )
-    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+    except Exception as exc:
         raise _identity_failure(exc) from exc
     return {"revoked_sessions": revoked, "reauthentication_required": True}
