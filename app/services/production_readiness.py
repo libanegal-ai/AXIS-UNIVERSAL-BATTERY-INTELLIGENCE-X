@@ -32,6 +32,22 @@ def production_blockers(config: Any) -> list[str]:
 
     # Identity and admin trust still use SQLite in this engineering pilot.
     blockers.append("identity and admin trust stores are SQLite pilot infrastructure")
-    blockers.append("email verification and secure account recovery are not implemented")
+    blockers.append(
+        "email verification and account recovery are not production-complete "
+        "(verified-email login enforcement and delivery operations remain outstanding)"
+    )
+    public_url = getattr(config, "AXIS_PUBLIC_APP_URL", None) or ""
+    if not public_url.startswith("https://"):
+        blockers.append("AXIS_PUBLIC_APP_URL must be configured with an HTTPS origin")
+    if not getattr(config, "AXIS_EMAIL_SMTP_HOST", None) or not getattr(config, "AXIS_EMAIL_FROM", None):
+        blockers.append("outbound email SMTP host and sender are not configured")
+    use_ssl = bool(getattr(config, "AXIS_EMAIL_USE_SSL", False))
+    use_starttls = bool(getattr(config, "AXIS_EMAIL_USE_STARTTLS", True))
+    if use_ssl == use_starttls:
+        blockers.append("exactly one outbound email TLS mode must be configured")
+    if bool(getattr(config, "AXIS_EMAIL_SMTP_USERNAME", None)) != bool(
+        getattr(config, "AXIS_EMAIL_SMTP_PASSWORD", None)
+    ):
+        blockers.append("outbound email SMTP credentials must be configured as a pair")
     blockers.append("independent security, privacy and operational release reviews are outstanding")
     return blockers
