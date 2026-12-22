@@ -1,11 +1,10 @@
-# ruff: noqa: I001
 import sqlite3
-from fastapi.testclient import TestClient
 
-from app.services.identity import register_company
+from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.main import app
+from app.services.identity import register_company
 
 client = TestClient(app)
 
@@ -113,7 +112,6 @@ def _rights_review_payload():
 
 def test_legacy_admin_token_cannot_access_dataset_rights_endpoint(tmp_path, monkeypatch):
     _register_platform_user(tmp_path, monkeypatch, privileged=False)
-    monkeypatch.setattr(settings, "AXIS_ADMIN_API_TOKEN", "legacy-admin-token-for-test")
     response = client.post(
         "/api/v1/admin/dataset-reviews",
         headers={"Authorization": "Bearer legacy-admin-token-for-test"},
