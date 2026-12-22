@@ -1,0 +1,97 @@
+import pytest
+
+from app.services.identity import (
+    IdentityError,
+    accept_invitation,
+    authenticate,
+    invite_member,
+    list_members,
+    login,
+    register_company,
+    require_permission,
+    revoke_member,
+)
+
+
+PASSWORD = "Correct-Horse-Battery-42!"
+
+
+def register(db, company, email):
+    return register_company(db, company, email, PASSWORD)
+
+
+def test_company_registration_creates_owner_and_session(tmp_path):
+    db = tmp_path / "identity.sqlite3"
+    created = register(db, "Battery Fleet Ltd", "owner@example.com")
+    principal = authenticate(db, created["access_token"])
+    assert principal.role == "owner"
+    assert principal.company_name == "Battery Fleet Ltd"
+
+
+def test_login_issues_new_session(tmp_path):
+    db = tmp_path / "identity.sqlite3"
+    register(db, "Battery Fleet Ltd", "owner@example.com")
+    result = login(db, "OWNER@example.com", PASSWORD)
+    assert authenticate(db, result["access_token"]).email == "owner@example.com"
+
+
+def test_invalid_password_is_rejected(tmp_path):
+    db = tmp_path / "identity.sqlite3"
+    register(db, "Battery Fleet Ltd", "owner@example.com")
+    with pytest.raises(IdentityError, match="Invalid email or password"):
+        login(db, "owner@example.com", "wrong-password")
+
+
+def test_invitation_and_role_scoped_membership(tmp_path):
+    db = tmp_path / "identity.sqlite3"
+    owner = register(db, "Battery Fleet Ltd", "owner@example.com")
+    owner_principal = authenticate(db, owner["access_token"])
+    invite = invite_member(db, owner_principal, "analyst@example.com", "analyst")
+    joined = accept_invitation(db, invite, "Analyst-Password-2026!")
+    analyst = authenticate(db, joined["access_token"])
+    assert analyst.role == "analyst"
+    assert len(list_members(db, analyst)) == 2
+    with pytest.raises(IdentityError, match="Insufficient permissions"):
+        invite_member(db, analyst, "other@example.com", "viewer")
+
+
+def test_invitation_cannot_grant_owner(tmp_path):
+    db = tmp_path / "identity.sqlite3"
+    owner = register(db, "Battery Fleet Ltd", "owner@example.com")
+    principal = authenticate(db, owner["access_token"])
+    with pytest.raises(IdentityError, match="cannot grant owner"):
+        invite_member(db, principal, "new@example.com", "owner")
+
+
+def test_existing_user_must_prove_password_to_join_company(tmp_path):
+    db = tmp_path / "identity.sqlite3"
+    first = register(db, "First Fleet Ltd", "person@example.com")
+    owner = authenticate(db, first["access_token"])
+    invite = invite_member(db, owner, "person@example.com", "viewer")
+    with pytest.raises(IdentityError, match="Existing account password"):
+        accept_invitation(db, invite, "Attacker-Password-123!")
+    accepted = accept_invitation(db, invite, PASSWORD)
+    assert authenticate(db, accepted["access_token"]).email == "person@example.com"
+
+
+def test_revoked_membership_loses_access_and_owner_is_protected(tmp_path):
+    db = tmp_path / "identity.sqlite3"
+    owner = register(db, "Battery Fleet Ltd", "owner@example.com")
+    owner_principal = authenticate(db, owner["access_token"])
+    invite = invite_member(db, owner_principal, "viewer@example.com", "viewer")
+    viewer = accept_invitation(db, invite, "Viewer-Password-2026!")
+    viewer_principal = authenticate(db, viewer["access_token"])
+    revoke_member(db, owner_principal, viewer_principal.user_id)
+    with pytest.raises(IdentityError, match="invalid or expired"):
+        authenticate(db, viewer["access_token"])
+    with pytest.raises(IdentityError, match="ownership cannot be revoked"):
+        revoke_member(db, owner_principal, owner_principal.user_id + "-not-owner")
+
+
+def test_duplicate_email_and_short_password_rejected(tmp_path):
+    db = tmp_path / "identity.sqlite3"
+    register(db, "First Fleet Ltd", "owner@example.com")
+    with pytest.raises(IdentityError, match="already exists"):
+        register(db, "Second Fleet Ltd", "OWNER@example.com")
+    with pytest.raises(IdentityError, match="12 and 256"):
+        register_company(db, "Third Fleet Ltd", "third@example.com", "short")
