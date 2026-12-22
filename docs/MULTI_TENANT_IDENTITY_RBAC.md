@@ -29,8 +29,12 @@ Only owner/admin can invite. Invitations can grant admin, analyst, technician or
 - POST /api/v1/identity/invitations (owner/admin)
 - GET /api/v1/identity/members (owner/admin/analyst)
 - DELETE /api/v1/identity/members/{user_id} (owner/admin)
+- GET /api/v1/identity/audit (owner/admin; tenant-scoped, maximum 500 events)
 
 Authenticated routes require Authorization: Bearer <access_token>. Invitation delivery is manual in this pilot; the API returns a one-time token. Do not send invitation tokens through public channels.
+
+## Tenant audit trail
+Registration, successful login, invitation creation/acceptance and membership revocation produce tenant-scoped audit events. Events are append-only at the SQLite trigger level; passwords, bearer tokens, invitation tokens and email addresses are not stored in event payloads. Company owners/admins can read only their own tenant's events. This is an application-level pilot log, not an independently immutable or tamper-proof compliance archive; production must export events to managed, access-separated immutable storage.
 
 ## Production blockers
 - OIDC/SSO, MFA/passkeys, verified email, password reset and secure account recovery.
