@@ -1,29 +1,30 @@
-# PostgreSQL Identity API Pilot — v2.23
+# PostgreSQL Identity API Pilot — current implementation status
 
 ## Scope
 
-This change mounts a separately namespaced PostgreSQL identity pilot API at
-`/api/v1/postgres-identity`. It does not replace the existing SQLite identity
-routes and does not silently fall back between databases.
+The separately namespaced PostgreSQL identity pilot is mounted at
+`/api/v1/postgres-identity`. It runs alongside the existing SQLite identity
+routes; it does not replace them and never silently falls back between stores.
 
-The router is disabled by default. Enable it only in a controlled non-production
-environment after migrations 0001–0007 have been reviewed and applied, the
-restricted identity service role has been provisioned, and the deployment has
-verified that this process connects with the intended role.
+The router is disabled by default. The disposable CI workflow applies
+PostgreSQL migrations 0001–0008 and provisions a restricted identity runtime
+role. This is CI evidence only; it is not a production migration or a production
+role-provisioning runbook.
 
 ## Feature flags and configuration
 
 - `AXIS_POSTGRES_IDENTITY_API_ENABLED=false` by default.
-- `AXIS_IDENTITY_DATABASE_URL` must point to the dedicated PostgreSQL identity
+- `AXIS_IDENTITY_DATABASE_URL` must identify the dedicated PostgreSQL identity
   service connection.
-- Production URLs must satisfy the existing `sslmode=verify-full` requirement.
+- Production database URLs must use verified TLS (`sslmode=verify-full`).
 - MFA operations require `AXIS_MFA_ENCRYPTION_KEY` of at least 32 characters.
-- `AXIS_REQUIRE_VERIFIED_EMAIL` controls the existing verified-email gate.
-- Rate limiting continues to use the configured shared rate-limit service.
+- `AXIS_REQUIRE_VERIFIED_EMAIL` controls the verified-email gate.
+- Rate limiting must use a shared, monitored production service.
+- Secrets must be supplied through a managed secret store; no CI test value is
+  suitable for production.
 
-When the feature flag is false, the namespaced endpoints return 404. When the
-flag is true but the DSN is absent, they return 503. No request falls back to
-SQLite.
+When the feature flag is false, pilot endpoints return 404. When enabled but
+the DSN is absent, they fail closed with 503. There is no SQLite fallback.
 
 ## Implemented pilot endpoints
 
@@ -36,41 +37,87 @@ SQLite.
 - PATCH `/members/{user_id}/role`
 - DELETE `/members/{user_id}`
 - POST `/email-verification/request` and `/confirm`
-- POST `/password-reset/request` (email and tenant_id required) and `/confirm`
+- POST `/password-reset/request` and `/confirm`
 - POST `/mfa/enrol` and `/confirm`
 - POST `/sessions/revoke-all`
 
-Password-reset completion revokes sessions only in the explicitly selected
-tenant, matching the underlying service contract. It does not claim global
-cross-tenant session revocation.
+The endpoint list describes the pilot router, not complete parity with the
+legacy identity API or a production identity product.
+
+## Password-recovery semantics — important
+
+The current PostgreSQL schema stores each user's password on a global identity
+record. The current recovery implementation therefore treats a successful
+password reset as an account-wide credential change:
+
+- A reset request issues a single-use recovery token for the global identity.
+- The email link carries a tenant ID as the confirmation context.
+- Confirmation requires the identity to have membership in that tenant.
+- A successful reset updates the global password and increments the global
+  `auth_version`.
+- Bearer sessions issued at an older auth version are rejected across all
+  tenants, even if a stale session row remains in another tenant.
+
+The tenant ID is currently confirmation context; it is **not cryptographically
+bound into the recovery-token record at issuance**. This distinction must remain
+visible in product and security documentation. A product/security owner must
+explicitly approve account-wide recovery semantics before production use. If
+tenant-local recovery is required, credentials and recovery tokens need a
+tenant-scoped data-model redesign rather than a route-only adjustment.
 
 ## Security boundaries
 
-- Tenant IDs are explicit on login, invitation acceptance, verification and
-  password-reset operations because tenant-owned tables use forced RLS. Account-action
-  emails carry the tenant ID needed by the confirmation page.
-- The API never accepts the MFA encryption key from a client.
-- Platform roles remain separate from tenant membership roles.
-- Global identity tables are sensitive. This API must run as the isolated
-  identity control-plane workload; do not reuse its database credentials in
-  tenant APIs, battery workers or general-purpose services.
-- Error responses do not return database exception details.
-- The existing SQLite routes remain unchanged; do not mix sessions from the
-  two backends.
+- Tenant-owned operations use explicit tenant context and forced PostgreSQL RLS.
+- The identity runtime role is separate from the tenant application role and
+  must remain non-superuser and NOBYPASSRLS.
+- Raw bearer, invitation and recovery tokens are returned only to their
+  trusted delivery boundary; persisted token values are digests.
+- MFA secrets are encrypted; the encryption key is never accepted from clients.
+- Platform roles are distinct from tenant membership roles.
+- The router does not replace existing SQLite routes or mix their sessions.
+- Error responses must not expose database exception details.
+- AXIS does not replace a BMS, OEM protection system or accredited test lab.
 
-## Not a production cutover
+## Validation evidence
 
-This is a parallel, opt-in pilot API, not a completed identity migration.
-Before any production cutover, complete:
-1. Live PostgreSQL integration tests for every endpoint.
-2. RLS and wrong-tenant negative tests.
-3. Concurrency/replay tests for invitation, email token, recovery token and MFA.
-4. Migration and rollback rehearsal on a disposable PostgreSQL instance.
-5. SMTP delivery and rate-limit verification.
-6. Independent security review of identity-role isolation and session handling.
-7. API parity for audit listing, individual session revocation, logout,
-   account-wide recovery policy and platform-role administration.
-8. A controlled pilot with monitored rollback.
+The repository includes:
+- Unit tests for identity, tokens, MFA, memberships and endpoint dispatch.
+- Disposable PostgreSQL 16 integration tests for migrations, RLS, restricted
+  role attributes, registration/login, MFA replay, recovery, invitation
+  concurrency, sessions and tenant boundaries.
+- A live HTTP-to-PostgreSQL integration test for company registration, login,
+  bearer principal resolution, invitation acceptance, member role change and
+  revocation, password reset and stale-session rejection.
 
-No migrations are automatically applied by this router. No deployment, merge,
-or production activation is included in this change.
+A green CI run proves only the paths exercised by that run. It is not an
+independent security review, penetration test, formal cryptographic review or
+proof of every concurrent interleaving.
+
+## Production release blockers
+
+Do not enable this API for customer traffic until all applicable gates are
+closed with retained evidence:
+
+1. Explicit product/security approval of account-wide password recovery and
+   confirmation-context semantics.
+2. Complete HTTP-to-PostgreSQL coverage for every endpoint, including email
+   verification, MFA, revoke-all, error cases and concurrency-sensitive flows.
+3. Migration rehearsal from a representative pre-migration snapshot, with
+   independently verified backup, restore and rollback procedure.
+4. Production role provisioning reviewed against actual PostgreSQL grants,
+   RLS policies and least-privilege requirements.
+5. SMTP delivery, verified public origin, bounce/suppression handling and
+   account-action abuse controls validated.
+6. Shared rate-limit service, Redis TLS/ACL, outage behavior and monitoring
+   validated.
+7. Independent threat model, code review, dependency/SAST checks and
+   penetration test.
+8. Redacted logs, security audit retention, alerting, incident response,
+   operational ownership and recovery objectives.
+9. Legal/privacy review, data retention/deletion policy and applicable
+   processor agreements.
+10. Controlled non-production pilot, acceptance criteria and tested rollback.
+
+No migrations are automatically applied by the router. CI uses disposable
+synthetic data only. No production database, customer traffic, deployment or
+identity cutover is included.
