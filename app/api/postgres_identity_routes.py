@@ -416,7 +416,7 @@ async def revoke_all_sessions(authorization: Annotated[str | None, Header()] = N
     principal = _principal(authorization)
     try:
         revoked = revoke_all_postgres_sessions(
-            _database_url(), principal, environment=_environment()
+            _database_url(), principal=principal, environment=_environment()
         )
     except Exception as exc:
         raise _identity_failure(exc) from exc
