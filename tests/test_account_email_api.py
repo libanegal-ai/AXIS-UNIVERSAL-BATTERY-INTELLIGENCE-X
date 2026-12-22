@@ -219,6 +219,13 @@ def test_registration_with_verified_email_policy_sends_verification_and_no_sessi
     assert response.json()["email_verification_required"] is True
     assert "access_token" not in response.json()
     assert len(sent) == 1
+    link = sent[0][2].splitlines()[1]
+    token = parse_qs(urlsplit(link).query)["token"][0]
+    verified = client.post(
+        "/api/v1/identity/email-verification/confirm", json={"token": token}
+    )
+    assert verified.status_code == 200
+    assert verified.json()["email_verified"] is True
 
 
 def test_production_gate_requires_explicit_verified_email_policy(monkeypatch):
