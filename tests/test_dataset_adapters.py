@@ -216,7 +216,6 @@ def test_commercial_adapter_denies_tampered_approval_record(tmp_path):
 def test_commercial_adapter_denies_short_signing_key(tmp_path):
     path = tmp_path / "source.csv"
     path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
-    review = approved_review(path)
     with pytest.raises(PermissionError, match="signing key is unavailable"):
         load(path, rights_signing_key=b"short")
 
