@@ -4,7 +4,7 @@
 
 ## Tenant model
 - Company registration creates a tenant and its first user as owner.
-- Memberships associate users with company tenants; data access is scoped by tenant ID.
+- Memberships associate users with company tenants; each bearer session is bound to exactly one tenant ID. Multi-company users must supply tenant_id at login.
 - Opaque random bearer sessions are issued; only SHA-256 token hashes are stored.
 - Sessions expire after 12 hours.
 - Passwords use PBKDF2-HMAC-SHA256 with random per-user salt and 600,000 iterations; 12–256 characters required.
@@ -23,7 +23,7 @@ Only owner/admin can invite. Invitations can grant admin, analyst, technician or
 
 ## API
 - POST /api/v1/identity/register-company
-- POST /api/v1/identity/login
+- POST /api/v1/identity/login (tenant_id required when user belongs to multiple companies)
 - POST /api/v1/identity/invitations/accept
 - GET /api/v1/identity/me
 - POST /api/v1/identity/invitations (owner/admin)
