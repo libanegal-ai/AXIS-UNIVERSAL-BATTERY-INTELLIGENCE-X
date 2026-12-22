@@ -3,12 +3,16 @@ from __future__ import annotations
 
 import csv
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
-from typing import Mapping, Sequence
 
+from app.services.dataset_licensing import (
+    DatasetRightsReview,
+    assert_commercial_use_allowed,
+)
 from app.services.vehicle_validation import TelemetrySample
-from app.services.dataset_licensing import DatasetRightsReview, assert_commercial_use_allowed
 
 
 @dataclass(frozen=True)
@@ -89,7 +93,7 @@ def load_mapped_csv(
             ))
     if len(samples) < 2:
         raise ValueError("At least two data rows are required")
-    if any(b.timestamp_s <= a.timestamp_s for a, b in zip(samples, samples[1:])):
+    if any(b.timestamp_s <= a.timestamp_s for a, b in pairwise(samples)):
         raise ValueError("Mapped CSV timestamps must be strictly increasing")
     return AdaptedDataset(
         dataset_id=dataset_id,
