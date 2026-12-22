@@ -1,12 +1,12 @@
-# PostgreSQL Identity Live Security Validation — v2.25
+# PostgreSQL Identity Live Security Validation — v2.26
 
 ## Purpose
 
 This change extends the v2.24 disposable PostgreSQL 16 identity-plane validation
-with live MFA lifecycle checks. It verifies TOTP replay protection and one-time
-recovery-code consumption through the dedicated restricted identity runtime
-role, including the absence of session creation after rejected second-factor
-attempts.
+with live MFA and password-recovery lifecycle checks. It verifies TOTP replay
+protection, one-time MFA recovery-code consumption, tenant-bound password reset,
+and target-tenant session revocation through the dedicated restricted identity
+runtime role.
 
 ## CI database roles
 
@@ -66,6 +66,13 @@ assertions.
 - A recovery code can be consumed once and cannot be reused.
 - Rejected TOTP/recovery attempts leave the session count unchanged, validating
   that failed MFA does not commit a bearer session.
+- Password-reset token digests are stored instead of raw tokens.
+- A password-reset token cannot be applied in a different tenant context and
+  remains usable for the correct tenant after that rejected attempt.
+- Successful password reset consumes the token once, changes the password and
+  revokes sessions only in the selected tenant; another tenant's session remains.
+- Replayed password-reset tokens are rejected, the old password fails, and the
+  new password authenticates successfully.
 
 The existing tenant RLS smoke test continues to validate tenant-owned battery,
 membership and audit-row isolation through the separate tenant application role.
@@ -77,11 +84,12 @@ but does not block non-MFA login or invitation acceptance solely because
 optional MFA has not been configured. MFA-enabled accounts fail closed if the
 key or valid second factor is unavailable.
 
-The live MFA test uses a CI-only encryption key and synthetic accounts in the
-ephemeral database. It does not use customer credentials or production data.
-The test confirms the current service primitives; it does not constitute an
-external penetration test, formal cryptographic review, or proof of every
-possible concurrent-request interleaving.
+The live MFA test uses a CI-only encryption key and the password-recovery tests
+use synthetic accounts and random one-time tokens in the ephemeral database.
+They do not use customer credentials or production data. The tests confirm the
+current service primitives; they do not constitute an external penetration
+test, formal cryptographic review, or proof of every possible concurrent-request
+interleaving.
 
 ## Scope and limits
 
