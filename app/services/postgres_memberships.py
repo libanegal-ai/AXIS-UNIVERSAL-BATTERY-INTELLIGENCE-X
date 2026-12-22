@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from app.services.identity import (
     INVITATION_HOURS,
+    SESSION_HOURS,
     IdentityError,
     Principal,
     _email,
@@ -85,7 +86,7 @@ def accept_postgres_invitation(
         if not invitation:
             raise IdentityError("Invitation is invalid or expired")
         user = conn.execute(
-            "SELECT id, password_hash, is_active FROM axis.identity_users WHERE email=%s",
+            "SELECT id, password_hash, is_active, mfa_enabled FROM axis.identity_users WHERE email=%s",
             (invitation["email"],),
         ).fetchone()
         if user:
@@ -94,6 +95,17 @@ def accept_postgres_invitation(
             if not _verify_password(password, user["password_hash"]):
                 raise IdentityError("Existing account password is required to join another company")
             user_id = str(user["id"])
+            if user["mfa_enabled"]:
+                if not mfa_code:
+                    raise IdentityError("A valid MFA authenticator or recovery code is required")
+                from app.services.postgres_mfa import consume_postgres_mfa_code
+
+                if not consume_postgres_mfa_code(
+                    conn, user_id, mfa_code, mfa_encryption_key
+                ):
+                    raise IdentityError("A valid MFA authenticator or recovery code is required")
+            elif mfa_code:
+                raise IdentityError("MFA code was supplied for an account without MFA")
             conn.execute(
                 """UPDATE axis.identity_users SET email_verified_at=COALESCE(email_verified_at,%s),
                    updated_at=%s WHERE id=%s""",
@@ -125,14 +137,14 @@ def accept_postgres_invitation(
                (token_hash,tenant_id,user_id,expires_at,created_at)
                VALUES (%s,%s,%s,%s,%s)""",
             (_token_hash(session_token), tenant_id, user_id,
-             now + timedelta(hours=12), now),
+             now + timedelta(hours=SESSION_HOURS), now),
         )
         _append_audit(
             conn, tenant_id=tenant_id, actor_user_id=user_id, action="member.joined"
         )
         return {
             "access_token": session_token, "token_type": "bearer",
-            "expires_in": 12 * 3600, "user_id": user_id,
+            "expires_in": SESSION_HOURS * 3600, "user_id": user_id,
             "tenant_id": tenant_id, "role": invitation["role"],
         }
 
