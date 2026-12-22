@@ -9,12 +9,15 @@ import psycopg
 import pytest
 
 from app.services.identity import IdentityError
+from app.services.mfa import _totp
 from app.services.postgres_identity import identity_transaction
 from app.services.postgres_identity_auth import authenticate_postgres
 from app.services.postgres_identity_runtime import login_postgres, register_company_postgres
+from app.services.postgres_mfa import begin_postgres_mfa, confirm_postgres_mfa
 
 IDENTITY_URL = os.getenv("AXIS_TEST_POSTGRES_IDENTITY_URL")
 TENANT_APP_URL = os.getenv("AXIS_TEST_POSTGRES_URL")
+MFA_KEY = "axis-ci-only-mfa-encryption-key-32"
 
 
 def _psycopg_url(url: str) -> str:
@@ -115,3 +118,57 @@ def test_tenant_application_role_cannot_read_global_identity_tables():
             connection.execute("SELECT id FROM axis.identity_users LIMIT 1").fetchone()
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             connection.execute("SELECT user_id FROM axis.identity_platform_roles LIMIT 1").fetchone()
+
+
+def test_live_mfa_totp_replay_and_recovery_code_are_rejected_without_new_sessions():
+    account = _register("mfa")
+    principal = authenticate_postgres(IDENTITY_URL, account["access_token"])
+    enrollment = begin_postgres_mfa(IDENTITY_URL, principal, MFA_KEY)
+    recovery_codes = confirm_postgres_mfa(
+        IDENTITY_URL, principal, _totp(enrollment["secret"]), MFA_KEY
+    )
+    assert len(recovery_codes) == 10
+
+    def session_count() -> int:
+        with identity_transaction(
+            IDENTITY_URL, tenant_id=account["tenant_id"]
+        ) as connection:
+            return connection.execute(
+                """SELECT count(*) AS count FROM axis.identity_sessions
+                   WHERE tenant_id=%s AND user_id=%s""",
+                (account["tenant_id"], account["user_id"]),
+            ).fetchone()["count"]
+
+    initial_sessions = session_count()
+
+    # A valid TOTP can create one session; reusing the same time-step code cannot.
+    totp_code = _totp(enrollment["secret"])
+    login_postgres(
+        IDENTITY_URL, account["email"], "CI-Only-Strong-Password-2026!",
+        account["tenant_id"], mfa_code=totp_code, mfa_encryption_key=MFA_KEY,
+    )
+    after_totp_login = session_count()
+    assert after_totp_login == initial_sessions + 1
+
+    with pytest.raises(IdentityError, match="valid MFA"):
+        login_postgres(
+            IDENTITY_URL, account["email"], "CI-Only-Strong-Password-2026!",
+            account["tenant_id"], mfa_code=totp_code, mfa_encryption_key=MFA_KEY,
+        )
+    assert session_count() == after_totp_login
+
+    # A recovery code is one-use and is consumed in the same transaction as login.
+    recovery_code = recovery_codes[0]
+    login_postgres(
+        IDENTITY_URL, account["email"], "CI-Only-Strong-Password-2026!",
+        account["tenant_id"], mfa_code=recovery_code, mfa_encryption_key=MFA_KEY,
+    )
+    after_recovery_login = session_count()
+    assert after_recovery_login == after_totp_login + 1
+
+    with pytest.raises(IdentityError, match="valid MFA"):
+        login_postgres(
+            IDENTITY_URL, account["email"], "CI-Only-Strong-Password-2026!",
+            account["tenant_id"], mfa_code=recovery_code, mfa_encryption_key=MFA_KEY,
+        )
+    assert session_count() == after_recovery_login
