@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.main import app
+from app.services.account_tokens import issue_action_token
 from app.services.identity import authenticate, login, register_company
 
 
