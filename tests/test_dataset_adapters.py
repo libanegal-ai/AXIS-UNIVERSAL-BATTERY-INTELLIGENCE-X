@@ -86,8 +86,10 @@ def test_mapped_csv_rejects_unsupported_current_sign(tmp_path):
     path = tmp_path / "source.csv"
     path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
     with pytest.raises(ValueError, match="current_sign"):
-        load_mapped_csv(path, dataset_id="bad-sign", columns=mapping(), current_sign=0,
-        rights_review=approved_review(path))
+        load_mapped_csv(
+            path, dataset_id="bad-sign", columns=mapping(), current_sign=0,
+            rights_review=approved_review(path),
+        )
 
 
 def test_commercial_adapter_denies_missing_rights_review(tmp_path):
@@ -104,3 +106,21 @@ def test_commercial_adapter_denies_hash_mismatch(tmp_path):
     path.write_text(path.read_text() + "2,358,1,25\n", encoding="utf-8")
     with pytest.raises(PermissionError, match="SHA-256"):
         load_mapped_csv(path, dataset_id="tampered", columns=mapping(), rights_review=review)
+
+
+def test_commercial_adapter_denies_research_only_status(tmp_path):
+    path = tmp_path / "source.csv"
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
+    review = approved_review(path)
+    review = DatasetRightsReview(**{**review.__dict__, "status": RightsStatus.RESEARCH_ONLY})
+    with pytest.raises(PermissionError, match="not approved"):
+        load_mapped_csv(path, dataset_id="research-only", columns=mapping(), rights_review=review)
+
+
+def test_commercial_adapter_denies_noncommercial_licence(tmp_path):
+    path = tmp_path / "source.csv"
+    path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
+    review = approved_review(path)
+    review = DatasetRightsReview(**{**review.__dict__, "licence_id": "CC-BY-NC-4.0"})
+    with pytest.raises(PermissionError, match="written commercial permission"):
+        load_mapped_csv(path, dataset_id="nc-dataset", columns=mapping(), rights_review=review)
