@@ -1,88 +1,57 @@
-# AXIS EV & Hybrid Dataset Register and Adapter Plan
+# AXIS EV & Hybrid Dataset Register
 
 **Review date:** 2026-12-22  
-**Target branch:** `feature/v2.1-real-vehicle-validation`  
-**Purpose:** identify real-vehicle datasets, document reuse terms, and normalise approved CSV exports into the AXIS v2.1 telemetry contract.
+**Purpose:** screen public EV/Hybrid datasets for possible future commercial AXIS use.
 
-## 1. Dataset register
+## 1. Commercial-use rule
 
-| Dataset | Vehicle/data type | Useful signals | Licence / commercial decision | AXIS use |
-|---|---|---|---|---|
-| University of Leeds, third-generation Toyota Prius | Real 2009 Toyota Prius Gen 3 HEV road/CAN and GPS data; 72 trips, about 780 km, 26 HEM parameters | Testing-method document explicitly lists elapsed time, traction-battery current, traction-battery voltage and SOC; also ambient and engine coolant temperatures, but no traction-battery temperature signal in the listed 26 parameters. Battery: NiMH, 168 cells, 201.6 V, 6.5 Ah. | **CC BY 4.0** is stated for the data files. Commercial reuse is generally permitted subject to attribution and other applicable rights. | Best commercially reusable Hybrid candidate found. Useful real pack V/I data, but it cannot pass the current AXIS v2.1 schema without a verified battery-temperature signal or a deliberate schema extension that marks temperature unavailable; do not substitute ambient/coolant temperature. |
-| KU Leuven, EV charging datasets (DOI 10.48804/C5PT0R) | Real EV charging sessions; CSV/MF4/TXT; includes battery voltage, current, temperature and charger power; some 1-second raw data | Pack V/I/temperature and charging power | **CC BY 4.0** on repository record. Commercial reuse generally permitted with attribution. Check file-level notices and paper citation. | Priority commercial-use EV CSV source after header inspection. |
-| KU Leuven, BEV Energy Dynamics (DOI 10.48804/8KPDTW) | Real BEV drive, charge and parking sessions; about 2,310 files | High-resolution energy behaviour; raw/preprocessed examples, DBC and processing scripts | **CC BY 4.0** on repository record. Commercial reuse generally permitted with attribution. | Priority EV operational dataset; map only verified battery signals. |
-| University of Leeds Prius dataset | Real Toyota Prius Gen 3 | CAN, vehicle fuel consumption and electrical energy flows; exact battery signals depend on HEM/combined files | **CC BY 4.0** | Hybrid drive-cycle and energy-flow validation; cell-level battery validation is not established by the catalogue description. |
+AXIS is intended for commercial use. Dataset use is **default-deny**: no dataset may be downloaded into the project, committed, bundled, adapted, used for model training, or processed in a commercial AXIS workflow until the exact dataset version and files have been reviewed and the commercial-use basis documented.
 
-### Primary sources
+A public repository page or a general licence statement is not sufficient by itself. Confirm file-level notices, third-party rights, privacy/database restrictions, attribution requirements and the intended commercial use. If any point is unclear, status is PERMISSION_PENDING and the source must not be used commercially.
 
-- Leeds dataset and file-level CC BY 4.0 notices: https://archive.researchdata.leeds.ac.uk/57/\n- Leeds Prius testing method and exact battery signals/specification: https://archive.researchdata.leeds.ac.uk/57/2/Testing_Method.pdf
-- KU Leuven EV charging dataset: https://rdr.kuleuven.be/dataset.xhtml?persistentId=doi:10.48804/C5PT0R
+## 2. Candidate sources — not production-approved
+
+| Dataset | Vehicle/data type | Publicly stated licence | AXIS status |
+|---|---|---|---|
+| University of Leeds, third-generation Toyota Prius, DOI 10.5518/67 | Real 2009 Prius Gen 3 hybrid; CAN/GPS and energy data. Repository documentation identifies traction-battery current, voltage and SOC. The listed temperature channels include ambient and engine coolant temperature, not traction-battery temperature. | CC BY 4.0 stated for repository data files | Candidate only. Verify the exact acquired file/version, notices, attribution, third-party rights and signal suitability. Do not substitute ambient/coolant temperature for pack temperature. |
+| KU Leuven EV charging, DOI 10.48804/C5PT0R | EV charging sessions; repository record describes battery voltage/current/temperature and multiple formats | CC BY 4.0 stated on repository record | Candidate only. Verify each selected file's licence, notices, rights, attribution, units and signal semantics. |
+| KU Leuven BEV Energy Dynamics, DOI 10.48804/8KPDTW | BEV driving, charging and parking sessions | CC BY 4.0 stated on repository record | Candidate only. Verify each selected file's licence, notices, rights, attribution, units and signal semantics. |
+
+These are not blanket approvals. Do not acquire or use them commercially until the required file-level review and evidence record are complete.
+
+## 3. Excluded sources
+
+- Stanford/Mendeley EV field dataset, CC BY-NC 3.0: excluded from commercial use unless separate written commercial permission is obtained and reviewed.
+- TUMFTM EV UDS, CC BY-NC 4.0: excluded from commercial use unless separate written commercial permission is obtained and reviewed.
+- Translab-SCUT EV operation data: excluded while no sufficiently clear commercial licence is identified.
+- INL datasets: excluded until the specific dataset's terms and permissions are reviewed; permissions are record-specific.
+
+Do not include source files, extracted data, derived training data, or source-specific integrations from excluded datasets in commercial AXIS packages or services without documented permission.
+
+## 4. Source records
+
+- Leeds Prius: https://archive.researchdata.leeds.ac.uk/57/
+- Leeds testing method: https://archive.researchdata.leeds.ac.uk/57/2/Testing_Method.pdf
+- KU Leuven EV charging: https://rdr.kuleuven.be/dataset.xhtml?persistentId=doi:10.48804/C5PT0R
 - KU Leuven BEV Energy Dynamics: https://rdr.kuleuven.be/dataset.xhtml?persistentId=doi:10.48804/8KPDTW
 
-**Licence caution:** CC BY 4.0 generally permits commercial reuse with attribution and compliance with its terms. CC BY-NC 3.0/4.0 is not cleared for commercial AXIS use. Public accessibility is not the same as a commercial licence. Keep source attribution, dataset version, licence text, and any additional terms with each retained source file. This register is a technical screening, not legal advice.
+## 5. Adapter and technical constraints
 
-## 2. Adapter implementation
+AXIS provides a generic CSV adapter with explicit source-to-AXIS column mapping. It is not a dataset licence check and does not grant permission to use a source.
 
-The new module `app/services/dataset_adapters.py` provides an explicit CSV-to-AXIS normaliser.
+Before mapping any file, verify:
+- exact source headers and units;
+- battery-side rather than charger-side measurements;
+- temperature signal meaning;
+- current polarity and time base;
+- whether required channels are actually present.
 
-It supports:
-- Explicit source-column mapping to `timestamp_s`, `pack_voltage_v`, `pack_current_a`, and `pack_temperature_c`.
-- Explicit time, voltage and current unit multipliers.
-- Explicit current sign conversion; positive AXIS current means discharge.
-- Explicit Celsius offset for source temperature in Kelvin.
-- Optional ordered cell-voltage source columns.
-- Duplicate/absent column checks, finite-number checks, positive voltage checks and monotonic timestamp checks.
-- SHA-256 of the original file and a JSON provenance sidecar.
-- No guessed signal mapping, interpolation, or silent imputation.
+Never infer cell voltages from pack voltage, battery temperature from ambient/coolant temperature, or current polarity from a column name. Do not fabricate or silently impute missing signals. The current analyser requires pack voltage, current and pack temperature; a dataset lacking a valid required channel must not be forced into that schema.
 
-### Example
+## 6. Evidence record required before commercial use
 
-```python
-from app.services.dataset_adapters import CsvSignalMapping, normalize_csv
+Record publisher, title, DOI/source URL, exact version and file names, licence and file-level notices, attribution text, source SHA-256 after lawful acquisition, third-party/privacy/database review, written permission reference where applicable, reviewer, review date and approved purpose.
 
-mapping = CsvSignalMapping(
-    timestamp="elapsed_seconds",       # confirm against actual source header
-    pack_voltage="battery_voltage_v",  # confirm against actual source header
-    pack_current="battery_current_a",  # confirm polarity in source documentation
-    pack_temperature="battery_temp_c", # confirm unit in source documentation
-    current_sign_multiplier=1.0,       # set -1 only after reviewing source convention
-)
+A dataset licence does not establish technical validation. Real-vehicle validation and SOH accuracy claims require suitable data, verified mappings and, where relevant, matched reference capacity measurements.
 
-normalize_csv(
-    "source_export.csv",
-    "axis_normalised.csv",
-    mapping,
-    dataset_name="Dataset name and version",
-    source_url="https://publisher.example/dataset",
-    source_license="CC BY 4.0",
-    acquisition_date="YYYY-MM-DD",
-    permission_basis="Licence and permission review reference",
-)
-```
-
-Then load the normalised file using `load_telemetry_csv` from `app.services.vehicle_validation`.
-
-## 3. Dataset-specific integration sequence
-
-1. **Leeds Prius HEV:** the testing-method PDF confirms a 2009 Prius Gen 3 with a 201.6 V, 6.5 Ah NiMH traction battery and records elapsed time, traction-battery current, traction-battery voltage and SOC. It lists ambient and engine coolant temperatures, not battery temperature. Do not map either of those temperatures as pack temperature. Either source a valid battery-temperature channel or extend the AXIS schema to represent missing battery temperature explicitly before importing this dataset into the v2.1 analyser. Inspect `header.csv`, `Data Overview.csv`, and HEM/Combined_Data files before setting exact source column names.
-2. **KU Leuven EV charging:** inspect the preprocessed CSV and raw-file column dictionary; confirm whether the selected file has a single aligned time base and battery-side (not charger-side) voltage/current. Build a mapping for each verified file schema.
-3. **KU Leuven BEV Energy Dynamics:** use the provided example preprocessed CSV and DBC as schema evidence; do not decode raw CAN without validating the DBC version, scaling, byte order, and signal semantics.
-
-## 4. Validation boundaries
-
-- A real vehicle dataset is not automatically a battery capacity test.
-- Do not infer cell voltages from pack voltage.
-- Do not infer pack current from charger-side power without a validated conversion and measurement boundary.
-- Do not infer battery temperature from ambient or coolant temperature.
-- Do not infer current polarity from column names.
-- Do not combine asynchronous signals without a documented alignment method.
-- SOH accuracy claims require a matched, documented reference capacity test.
-- No OEM endorsement, certification, safety clearance, or vehicle-specific compatibility claim is established by these adapters.
-
-## 5. Current status
-
-- Dataset screening retained only sources with a stated CC BY 4.0 commercial-use licence; exact file-level terms still require verification.
-- One reusable, explicit CSV adapter and provenance sidecar implemented.
-- Automated adapter tests added.
-- Dataset archives have **not** yet been downloaded, mapped, or run through AXIS in this increment.
-- Real EV/Hybrid validation remains pending until the source files, mappings, permissions and (where relevant) reference measurements are processed.
+*This register is an engineering screening document, not legal advice or a guarantee of commercial clearance.*
