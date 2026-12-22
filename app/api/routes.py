@@ -1,12 +1,15 @@
 """Versioned API routes for the AXIS technical pilot."""
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
+import logging
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote, urlsplit
 
 from fastapi import (
     APIRouter,
@@ -41,7 +44,11 @@ from app.services.identity import (
 )
 from app.services.identity import authenticate as authenticate_user
 from app.services.identity import login as login_user
-from app.services.rate_limiting import enforce_login_rate_limit, enforce_mfa_rate_limit
+from app.services.rate_limiting import (
+    enforce_account_action_rate_limit,
+    enforce_login_rate_limit,
+    enforce_mfa_rate_limit,
+)
 from app.services.vehicle_validation import (
     analyse_telemetry,
     load_telemetry_csv,
@@ -49,6 +56,7 @@ from app.services.vehicle_validation import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["AXIS API"])
+logger = logging.getLogger(__name__)
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_UPLOAD_SAMPLES = 100_000
 
@@ -302,6 +310,133 @@ class InvitationAcceptRequest(BaseModel):
 class InvitationCreateRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     role: str
+
+
+class AccountEmailRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class AccountTokenRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=256)
+
+
+class PasswordResetRequest(AccountTokenRequest):
+    new_password: str = Field(min_length=12, max_length=256)
+
+
+def _account_email_base_url() -> str:
+    value = settings.AXIS_PUBLIC_APP_URL
+    if not value or any(char in value for char in "\\r\\n"):
+        raise HTTPException(status_code=503, detail="Account email workflows are not configured")
+    parsed = urlsplit(value)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise HTTPException(status_code=503, detail="Account email workflows are not configured")
+    if not settings.AXIS_EMAIL_SMTP_HOST or not settings.AXIS_EMAIL_FROM:
+        raise HTTPException(status_code=503, detail="Account email workflows are not configured")
+    if settings.AXIS_EMAIL_USE_SSL == settings.AXIS_EMAIL_USE_STARTTLS:
+        raise HTTPException(status_code=503, detail="Account email workflows are not configured")
+    if bool(settings.AXIS_EMAIL_SMTP_USERNAME) != bool(settings.AXIS_EMAIL_SMTP_PASSWORD):
+        raise HTTPException(status_code=503, detail="Account email workflows are not configured")
+    return value.rstrip("/")
+
+
+def _send_account_action_email(email: str, token: str, *, purpose: str) -> None:
+    from app.services.email_delivery import EmailDeliveryError, send_email
+
+    base_url = _account_email_base_url()
+    if purpose == "email_verification":
+        link = f"{base_url}/verify-email?token={quote(token, safe='')}"
+        subject = "Verify your AXIS account email"
+        action = "verify your email address"
+    else:
+        link = f"{base_url}/reset-password?token={quote(token, safe='')}"
+        subject = "Reset your AXIS account password"
+        action = "reset your AXIS account password"
+    text_body = (
+        f"Use this secure link to {action}:\\n{link}\\n\\n"
+        "This link expires in 30 minutes and can be used once. "
+        "If you did not request this message, you can ignore it."
+    )
+    html_body = (
+        f'<p>Use this secure link to {action}:</p>'
+        f'<p><a href="{link}">Continue to AXIS</a></p>'
+        "<p>This link expires in 30 minutes and can be used once. "
+        "If you did not request this message, you can ignore it.</p>"
+    )
+    try:
+        send_email(
+            settings,
+            recipient=email,
+            subject=subject,
+            text_body=text_body,
+            html_body=html_body,
+        )
+    except EmailDeliveryError:
+        # Never log the address, token, or message body. Public request responses
+        # remain identical for known and unknown accounts.
+        logger.warning("AXIS account action email submission failed")
+
+
+@router.post("/identity/email-verification/request", status_code=202)
+async def identity_request_email_verification(payload: AccountEmailRequest, request: Request):
+    await enforce_account_action_rate_limit(request, payload.email, "verification_request")
+    from app.services.account_tokens import issue_action_token
+
+    try:
+        token = issue_action_token(
+            settings.AXIS_IDENTITY_DB_PATH, payload.email, "email_verification"
+        )
+    except IdentityError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if token:
+        _send_account_action_email(payload.email.strip().lower(), token, purpose="email_verification")
+    return {"message": "If the account is eligible, an email with next steps will be sent."}
+
+
+@router.post("/identity/email-verification/confirm")
+async def identity_confirm_email_verification(payload: AccountTokenRequest, request: Request):
+    await enforce_account_action_rate_limit(
+        request, hashlib.sha256(payload.token.encode()).hexdigest(), "verification_consume"
+    )
+    from app.services.account_tokens import verify_email
+
+    if not verify_email(settings.AXIS_IDENTITY_DB_PATH, payload.token):
+        raise HTTPException(status_code=400, detail="The account action link is invalid or expired")
+    return {"email_verified": True, "message": "Email address verified."}
+
+
+@router.post("/identity/password-reset/request", status_code=202)
+async def identity_request_password_reset(payload: AccountEmailRequest, request: Request):
+    await enforce_account_action_rate_limit(request, payload.email, "recovery_request")
+    from app.services.account_tokens import issue_action_token
+
+    try:
+        token = issue_action_token(
+            settings.AXIS_IDENTITY_DB_PATH, payload.email, "password_reset"
+        )
+    except IdentityError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if token:
+        _send_account_action_email(payload.email.strip().lower(), token, purpose="password_reset")
+    return {"message": "If the account is eligible, an email with next steps will be sent."}
+
+
+@router.post("/identity/password-reset/confirm")
+async def identity_confirm_password_reset(payload: PasswordResetRequest, request: Request):
+    await enforce_account_action_rate_limit(
+        request, hashlib.sha256(payload.token.encode()).hexdigest(), "recovery_consume"
+    )
+    from app.services.account_tokens import reset_password
+
+    try:
+        changed = reset_password(
+            settings.AXIS_IDENTITY_DB_PATH, payload.token, payload.new_password
+        )
+    except IdentityError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not changed:
+        raise HTTPException(status_code=400, detail="The account action link is invalid or expired")
+    return {"password_reset": True, "sessions_revoked": True}
 
 
 def _identity_principal(authorization: str | None):
