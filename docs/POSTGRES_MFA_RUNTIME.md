@@ -20,7 +20,8 @@ The login implementation must:
 6. Fail closed if MFA is enabled and no valid code is supplied.
 
 ## Security and operational requirements
-- The runtime database role needs only the minimum required SELECT/UPDATE privileges on axis.identity_users, with no superuser or BYPASSRLS privileges.
+- The current CI runtime role (axis_app) explicitly has ALL privileges revoked on axis.identity_users and axis.identity_recovery_tokens. Therefore these MFA primitives cannot run with that role as provisioned today. Before integration, provision a separate identity-service runtime role with only the required identity-plane privileges, keep it non-superuser and NOBYPASSRLS, protect its credentials separately, and scope access to the identity service. Do not silently grant these global-table privileges to the general tenant API role.
+- The identity_users table is global and is not protected by tenant RLS in the current schema. Access must be limited to the dedicated identity service boundary and independently security-reviewed.
 - MFA encryption key continuity and rotation require a documented key-management plan before migration.
 - Enrollment should require recent re-authentication and a second factor to disable or replace MFA; these API controls are not part of this primitive.
 - Verify transaction locking and replay behavior against the actual supported PostgreSQL version and restricted runtime role.
