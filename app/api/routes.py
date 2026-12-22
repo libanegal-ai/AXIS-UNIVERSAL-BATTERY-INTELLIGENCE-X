@@ -278,6 +278,7 @@ class CompanyRegistrationRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=256)
+    tenant_id: str | None = None
 
 
 class InvitationAcceptRequest(BaseModel):
@@ -316,7 +317,9 @@ async def identity_register_company(payload: CompanyRegistrationRequest):
 @router.post("/identity/login")
 async def identity_login(payload: LoginRequest):
     try:
-        return login_user(settings.AXIS_IDENTITY_DB_PATH, payload.email, payload.password)
+        return login_user(
+            settings.AXIS_IDENTITY_DB_PATH, payload.email, payload.password, payload.tenant_id
+        )
     except IdentityError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
 
