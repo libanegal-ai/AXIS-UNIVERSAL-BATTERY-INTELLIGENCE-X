@@ -15,6 +15,14 @@ Its mission is to make electric mobility data more accessible, trusted, interope
 
 ---
 
+## Commercial readiness status
+
+**Current status: engineering prototype — not approved for general commercial production launch.** The repository contains selected working components; the 30 engines, 16 agents, 12 product surfaces and wider ecosystem described below are planned architecture, not implemented product claims. See [Commercial Readiness Gate](docs/COMMERCIAL_READINESS_GATE.md) for evidence, release blockers and pilot criteria.
+
+## Engineering pilot API
+
+A limited CSV telemetry analysis endpoint is available at `POST /api/v1/telemetry/analyse`. It requires a server-configured `API_KEY`, accepts bounded CSV exports, and returns an evidence-labelled analysis report. See [API Pilot Guide](docs/API_PILOT.md). It is not a complete commercial product or production security architecture.
+
 ## 1. Project Vision
 
 AXIS aims to become a foundational intelligence layer for the global electric mobility economy.

@@ -14,6 +14,7 @@ dependencies = [
     "pydantic-settings",
     "sqlalchemy",
     "psycopg[binary]",
+    "python-multipart",
 ]
 
 [project.optional-dependencies]

@@ -1,4 +1,3 @@
-
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -7,6 +6,7 @@ class Settings(BaseSettings):
     ORGANISATION: str = "Axis Ledger Lab Ltd"
     API_VERSION: str = "0.1.0"
     ENVIRONMENT: str = "development"
+    API_KEY: str | None = None
 
     DATABASE_URL: str = "sqlite:///./axis.db"
 
