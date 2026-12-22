@@ -129,7 +129,7 @@ BEGIN
       table_name || '_tenant_isolation', table_name
     );
   END LOOP;
-END $;
+END $$;
 
 ALTER TABLE axis.tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE axis.tenants FORCE ROW LEVEL SECURITY;
