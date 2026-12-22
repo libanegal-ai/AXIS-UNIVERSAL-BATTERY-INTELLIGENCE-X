@@ -10,12 +10,12 @@ import pytest
 
 from app.services.identity import IdentityError
 from app.services.mfa import _totp
-from app.services.postgres_identity import identity_transaction
-from app.services.postgres_identity_auth import authenticate_postgres
 from app.services.postgres_account_tokens import (
     issue_postgres_password_reset,
     reset_postgres_password,
 )
+from app.services.postgres_identity import identity_transaction
+from app.services.postgres_identity_auth import authenticate_postgres
 from app.services.postgres_identity_runtime import login_postgres, register_company_postgres
 from app.services.postgres_mfa import begin_postgres_mfa, confirm_postgres_mfa
 
