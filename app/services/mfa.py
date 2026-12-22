@@ -99,7 +99,8 @@ def confirm_mfa(
 
 def consume_mfa_code(conn: sqlite3.Connection, user_id: str, code: str) -> bool:
     row = conn.execute(
-        "SELECT mfa_secret,mfa_recovery_hashes FROM users WHERE id=?", (user_id,)
+        "SELECT mfa_secret,mfa_recovery_hashes,mfa_last_counter FROM users WHERE id=?",
+        (user_id,),
     ).fetchone()
     if not row or not row["mfa_secret"]:
         return False
@@ -110,8 +111,23 @@ def consume_mfa_code(conn: sqlite3.Connection, user_id: str, code: str) -> bool:
         secret = _decrypt(row["mfa_secret"], settings.AXIS_MFA_ENCRYPTION_KEY)
     except Exception:
         return False
-    if _valid_totp(secret, code):
-        return True
+    if len(code) == 6 and code.isdigit():
+        current_counter = int(time.time() // 30)
+        matched_counter = next(
+            (
+                counter
+                for counter in (current_counter - 1, current_counter, current_counter + 1)
+                if counter > row["mfa_last_counter"]
+                and hmac.compare_digest(_totp(secret, counter * 30), code)
+            ),
+            None,
+        )
+        if matched_counter is not None:
+            conn.execute(
+                "UPDATE users SET mfa_last_counter=? WHERE id=?",
+                (matched_counter, user_id),
+            )
+            return True
     candidate = hashlib.sha256(code.strip().upper().encode()).hexdigest()
     hashes = json.loads(row["mfa_recovery_hashes"] or "[]")
     match = next((value for value in hashes if hmac.compare_digest(value, candidate)), None)
