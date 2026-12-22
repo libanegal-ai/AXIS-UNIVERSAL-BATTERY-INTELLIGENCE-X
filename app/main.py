@@ -2,13 +2,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException, Response
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
 from app.api.routes import router
 from app.api.tenant_telemetry import router as tenant_telemetry_router
 from app.config import settings
 from app.services.identity import IdentityError, authenticate
-from app.services.session_management import revoke_session
 from app.services.production_readiness import production_blockers
+from app.services.session_management import revoke_session
 
 
 @asynccontextmanager
@@ -90,7 +91,7 @@ async def readiness_check():
         else:
             try:
                 await redis_client.ping()
-            except Exception:
+            except (RedisError, OSError, TimeoutError):
                 blockers.append("Redis health check failed")
     ready = not blockers
     if not ready:
