@@ -326,7 +326,7 @@ class PasswordResetRequest(AccountTokenRequest):
 
 def _account_email_base_url() -> str:
     value = settings.AXIS_PUBLIC_APP_URL
-    if not value or any(char in value for char in "\\r\\n"):
+    if not value or "\r" in value or "\n" in value:
         raise HTTPException(status_code=503, detail="Account email workflows are not configured")
     parsed = urlsplit(value)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
