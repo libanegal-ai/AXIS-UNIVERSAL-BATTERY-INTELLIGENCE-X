@@ -10,6 +10,8 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = "sqlite:///./axis.db"
     AXIS_TENANT_DATABASE_URL: str | None = None
+    # Reserved for the staged identity migration; not yet used by API routes.
+    AXIS_IDENTITY_DATABASE_URL: str | None = None
 
     AXIS_RIGHTS_SIGNING_KEY: str | None = None
     AXIS_ADMIN_DB_PATH: str = "./axis_admin_trust.sqlite3"
