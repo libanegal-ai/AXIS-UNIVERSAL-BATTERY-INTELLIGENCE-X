@@ -54,8 +54,15 @@ def load_mapped_csv(
     """
     required = {"timestamp_s", "pack_voltage_v", "pack_current_a", "pack_temperature_c"}
     missing = required - set(columns)
+    extra = set(columns) - required
     if missing:
         raise ValueError("Missing AXIS column mappings: " + ", ".join(sorted(missing)))
+    if extra:
+        raise ValueError("Unsupported AXIS column mappings: " + ", ".join(sorted(extra)))
+    if len(set(columns.values())) != len(columns):
+        raise ValueError("Each AXIS field must map to a distinct source column")
+    if set(columns.values()) & set(cell_voltage_columns):
+        raise ValueError("Cell-voltage columns cannot duplicate pack-level mappings")
     path = Path(source)
     if max_file_bytes <= 0 or max_samples <= 0:
         raise ValueError("CSV safety limits must be positive")
