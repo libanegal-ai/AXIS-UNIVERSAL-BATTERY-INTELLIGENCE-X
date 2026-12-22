@@ -158,3 +158,63 @@ def test_account_action_pages_render_with_strict_security_headers():
 def test_account_action_pages_reject_missing_or_invalid_token():
     assert client.get("/verify-email").status_code == 422
     assert client.get("/reset-password", params={"token": "short"}).status_code == 422
+
+
+def test_verified_email_policy_blocks_unverified_login_and_sessions(
+    tmp_path, monkeypatch
+):
+    db = _configure_account_email(tmp_path, monkeypatch)
+    created = register_company(db, "AXIS Test Fleet", "owner@example.com", PASSWORD)
+    monkeypatch.setattr(settings, "AXIS_REQUIRE_VERIFIED_EMAIL", True)
+
+    denied_login = client.post(
+        "/api/v1/identity/login",
+        json={"email": "owner@example.com", "password": PASSWORD},
+    )
+    assert denied_login.status_code == 401
+    assert "Email verification is required" in denied_login.json()["detail"]
+
+    denied_session = client.get(
+        "/api/v1/identity/me",
+        headers={"Authorization": f"Bearer {created['access_token']}"},
+    )
+    assert denied_session.status_code == 401
+    assert "Email verification is required" in denied_session.json()["detail"]
+
+    token = issue_action_token(db, "owner@example.com", "email_verification")
+    assert token
+    verified = client.post(
+        "/api/v1/identity/email-verification/confirm", json={"token": token}
+    )
+    assert verified.status_code == 200
+
+    allowed_login = client.post(
+        "/api/v1/identity/login",
+        json={"email": "owner@example.com", "password": PASSWORD},
+    )
+    assert allowed_login.status_code == 200
+
+
+def test_registration_with_verified_email_policy_sends_verification_and_no_session(
+    tmp_path, monkeypatch
+):
+    _configure_account_email(tmp_path, monkeypatch)
+    monkeypatch.setattr(settings, "AXIS_REQUIRE_VERIFIED_EMAIL", True)
+    sent = []
+
+    def fake_send(config, *, recipient, subject, text_body, html_body=None):
+        sent.append((recipient, subject, text_body, html_body))
+
+    monkeypatch.setattr("app.services.email_delivery.send_email", fake_send)
+    response = client.post(
+        "/api/v1/identity/register-company",
+        json={
+            "company_name": "AXIS Registration Test",
+            "email": "new-owner@example.com",
+            "password": PASSWORD,
+        },
+    )
+    assert response.status_code == 201
+    assert response.json()["email_verification_required"] is True
+    assert "access_token" not in response.json()
+    assert len(sent) == 1
