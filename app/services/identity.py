@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import secrets
 import sqlite3
 from dataclasses import dataclass
@@ -75,6 +76,24 @@ def _connect(path: str | Path) -> sqlite3.Connection:
             email TEXT NOT NULL, role TEXT NOT NULL, expires_at TEXT NOT NULL,
             created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS identity_audit (
+            sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_id TEXT NOT NULL UNIQUE,
+            tenant_id TEXT NOT NULL REFERENCES tenants(id),
+            actor_user_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            subject_user_id TEXT,
+            metadata_json TEXT NOT NULL,
+            occurred_at TEXT NOT NULL
+        );
+        CREATE TRIGGER IF NOT EXISTS identity_audit_no_update
+        BEFORE UPDATE ON identity_audit BEGIN
+            SELECT RAISE(ABORT, 'identity audit events are append-only');
+        END;
+        CREATE TRIGGER IF NOT EXISTS identity_audit_no_delete
+        BEFORE DELETE ON identity_audit BEGIN
+            SELECT RAISE(ABORT, 'identity audit events are append-only');
+        END;
     """)
     session_columns = {
         row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()
@@ -82,6 +101,27 @@ def _connect(path: str | Path) -> sqlite3.Connection:
     if "tenant_id" not in session_columns:
         conn.execute("ALTER TABLE sessions ADD COLUMN tenant_id TEXT REFERENCES tenants(id)")
     return conn
+
+
+def _audit(
+    conn: sqlite3.Connection,
+    tenant_id: str,
+    actor_user_id: str,
+    action: str,
+    *,
+    subject_user_id: str | None = None,
+    metadata: dict | None = None,
+) -> None:
+    conn.execute(
+        """INSERT INTO identity_audit
+           (event_id,tenant_id,actor_user_id,action,subject_user_id,metadata_json,occurred_at)
+           VALUES (?,?,?,?,?,?,?)""",
+        (
+            str(uuid4()), tenant_id, actor_user_id, action, subject_user_id,
+            json.dumps(metadata or {}, sort_keys=True, separators=(",", ":")),
+            _now().isoformat(),
+        ),
+    )
 
 
 def _email(value: str) -> str:
@@ -146,6 +186,7 @@ def register_company(path: str | Path, company_name: str, email: str, password: 
         conn.execute("INSERT INTO users VALUES (?, ?, ?, ?, 1)", (user_id, email, encoded, now))
         conn.execute("INSERT INTO memberships VALUES (?, ?, 'owner', ?)", (tenant_id, user_id, now))
         token = _new_session(conn, user_id, tenant_id)
+        _audit(conn, tenant_id, user_id, "company.registered", subject_user_id=user_id)
         conn.commit()
         return {"access_token": token, "token_type": "bearer", "expires_in": SESSION_HOURS * 3600,
                 "user_id": user_id, "tenant_id": tenant_id, "company_name": name, "role": "owner"}
@@ -180,6 +221,7 @@ def login(path: str | Path, email: str, password: str, tenant_id: str | None = N
         if selected is None:
             raise IdentityError("User is not a member of the requested company")
         token = _new_session(conn, user["id"], selected["tenant_id"])
+        _audit(conn, selected["tenant_id"], user["id"], "user.login")
         conn.commit()
         return {"access_token": token, "token_type": "bearer", "expires_in": SESSION_HOURS * 3600,
                 "user_id": user["id"], "tenant_id": selected["tenant_id"],
@@ -232,6 +274,7 @@ def invite_member(path: str | Path, principal: Principal, email: str, role: str)
              (now + timedelta(hours=INVITATION_HOURS)).isoformat(),
              principal.user_id, now.isoformat()),
         )
+        _audit(conn, principal.tenant_id, principal.user_id, "member.invited", metadata={"role": role})
         conn.commit()
         return token
     except sqlite3.IntegrityError as exc:
@@ -268,7 +311,11 @@ def accept_invitation(path: str | Path, invitation_token: str, password: str) ->
         conn.execute("INSERT INTO memberships VALUES (?, ?, ?, ?)",
                      (invitation["tenant_id"], user_id, invitation["role"], now))
         conn.execute("DELETE FROM invitations WHERE token_hash=?", (_token_hash(invitation_token),))
-        token = _new_session(conn, user_id, invitation['tenant_id'])
+        token = _new_session(conn, user_id, invitation["tenant_id"])
+        _audit(
+            conn, invitation["tenant_id"], user_id, "member.joined",
+            subject_user_id=user_id, metadata={"role": invitation["role"]},
+        )
         conn.commit()
         return {"access_token": token, "token_type": "bearer", "expires_in": SESSION_HOURS * 3600,
                 "user_id": user_id, "tenant_id": invitation["tenant_id"], "role": invitation["role"]}
@@ -314,9 +361,41 @@ def revoke_member(path: str | Path, principal: Principal, user_id: str) -> None:
             raise IdentityError("Company ownership cannot be revoked through this endpoint")
         conn.execute("DELETE FROM memberships WHERE tenant_id=? AND user_id=?",
                      (principal.tenant_id, user_id))
+        _audit(
+            conn, principal.tenant_id, principal.user_id, "member.revoked",
+            subject_user_id=user_id,
+        )
         conn.commit()
     except Exception:
         conn.rollback()
         raise
+    finally:
+        conn.close()
+
+
+
+def list_audit_events(path: str | Path, principal: Principal, limit: int = 100) -> list[dict]:
+    require_permission(principal, "audit:read")
+    if limit < 1 or limit > 500:
+        raise IdentityError("Audit page size must be between 1 and 500")
+    conn = _connect(path)
+    try:
+        rows = conn.execute(
+            """SELECT sequence,event_id,actor_user_id,action,subject_user_id,
+                      metadata_json,occurred_at
+               FROM identity_audit WHERE tenant_id=?
+               ORDER BY sequence DESC LIMIT ?""",
+            (principal.tenant_id, limit),
+        ).fetchall()
+        return [
+            {
+                **{key: row[key] for key in (
+                    "sequence", "event_id", "actor_user_id", "action",
+                    "subject_user_id", "occurred_at",
+                )},
+                "metadata": json.loads(row["metadata_json"]),
+            }
+            for row in rows
+        ]
     finally:
         conn.close()
