@@ -67,7 +67,6 @@ Then load the normalised file using `load_telemetry_csv` from `app.services.vehi
 1. **Leeds Prius HEV:** the testing-method PDF confirms a 2009 Prius Gen 3 with a 201.6 V, 6.5 Ah NiMH traction battery and records elapsed time, traction-battery current, traction-battery voltage and SOC. It lists ambient and engine coolant temperatures, not battery temperature. Do not map either of those temperatures as pack temperature. Either source a valid battery-temperature channel or extend the AXIS schema to represent missing battery temperature explicitly before importing this dataset into the v2.1 analyser. Inspect `header.csv`, `Data Overview.csv`, and HEM/Combined_Data files before setting exact source column names.
 2. **KU Leuven EV charging:** inspect the preprocessed CSV and raw-file column dictionary; confirm whether the selected file has a single aligned time base and battery-side (not charger-side) voltage/current. Build a mapping for each verified file schema.
 3. **KU Leuven BEV Energy Dynamics:** use the provided example preprocessed CSV and DBC as schema evidence; do not decode raw CAN without validating the DBC version, scaling, byte order, and signal semantics.
-6. **INL:** use as a reference dataset only after identifying a specific record, test protocol, chemistry, capacity basis, and record-level licence.
 
 ## 4. Validation boundaries
 
