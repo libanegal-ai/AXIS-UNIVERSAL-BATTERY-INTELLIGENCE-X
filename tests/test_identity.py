@@ -6,6 +6,7 @@ from app.services.identity import (
     accept_invitation,
     authenticate,
     invite_member,
+    list_audit_events,
     list_members,
     login,
     register_company,
@@ -115,3 +116,38 @@ def test_multi_company_user_must_select_tenant_and_sessions_are_scoped(tmp_path)
     assert authenticate(db, selected["access_token"]).tenant_id == second_principal.tenant_id
     with pytest.raises(IdentityError, match="not a member"):
         login(db, "shared@example.com", PASSWORD, "not-a-member-tenant")
+
+
+
+def test_identity_audit_is_tenant_scoped_and_append_only(tmp_path):
+    db = tmp_path / "identity.sqlite3"
+    owner = register(db, "Audit Fleet Ltd", "owner@example.com")
+    owner_principal = authenticate(db, owner["access_token"])
+    invite = invite_member(db, owner_principal, "analyst@example.com", "analyst")
+    joined = accept_invitation(db, invite, "Analyst-Password-2026!")
+    analyst = authenticate(db, joined["access_token"])
+    events = list_audit_events(db, owner_principal)
+    assert {event["action"] for event in events} >= {
+        "company.registered", "member.invited", "member.joined"
+    }
+    with pytest.raises(IdentityError, match="Insufficient permissions"):
+        list_audit_events(db, analyst)
+    conn = __import__("sqlite3").connect(db)
+    try:
+        with pytest.raises(__import__("sqlite3").IntegrityError, match="append-only"):
+            conn.execute("DELETE FROM identity_audit")
+    finally:
+        conn.close()
+
+
+def test_identity_audit_does_not_leak_between_tenants(tmp_path):
+    db = tmp_path / "identity.sqlite3"
+    first = register(db, "First Audit Ltd", "first@example.com")
+    second = register(db, "Second Audit Ltd", "second@example.com")
+    first_principal = authenticate(db, first["access_token"])
+    second_principal = authenticate(db, second["access_token"])
+    first_events = list_audit_events(db, first_principal)
+    second_events = list_audit_events(db, second_principal)
+    assert len(first_events) == 1
+    assert len(second_events) == 1
+    assert first_events[0]["event_id"] != second_events[0]["event_id"]
