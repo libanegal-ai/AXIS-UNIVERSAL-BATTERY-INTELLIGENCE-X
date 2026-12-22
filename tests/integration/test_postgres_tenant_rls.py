@@ -1,8 +1,4 @@
-"""Optional PostgreSQL RLS integration tests.
-
-Set AXIS_TEST_POSTGRES_URL to a pre-migrated, restricted runtime-role URL.
-The URL must not connect as a superuser or a BYPASSRLS role.
-"""
+"""PostgreSQL RLS integration tests; use a pre-migrated restricted runtime role."""
 from __future__ import annotations
 
 import os
