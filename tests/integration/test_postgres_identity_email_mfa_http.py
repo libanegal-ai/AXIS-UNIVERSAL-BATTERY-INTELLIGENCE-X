@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import time
 from uuid import uuid4
 
 import pytest
@@ -111,6 +112,23 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
         json={"email": email, "password": password, "tenant_id": tenant_id},
     )
     assert blocked_without_factor.status_code == 401
+
+    # The TOTP used to confirm enrollment must not be reusable for login.
+    replayed_enrollment_code = client.post(
+        "/api/v1/postgres-identity/login",
+        json={"email": email, "password": password,
+              "tenant_id": tenant_id, "mfa_code": code},
+    )
+    assert replayed_enrollment_code.status_code == 401
+
+    # A fresh code from the next time-step remains valid.
+    fresh_totp = _totp(secret, (int(time.time() // 30) + 1) * 30)
+    fresh_totp_login = client.post(
+        "/api/v1/postgres-identity/login",
+        json={"email": email, "password": password,
+              "tenant_id": tenant_id, "mfa_code": fresh_totp},
+    )
+    assert fresh_totp_login.status_code == 200, fresh_totp_login.text
 
     mfa_login = client.post(
         "/api/v1/postgres-identity/login",
