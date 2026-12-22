@@ -31,8 +31,8 @@ SMTP submission failures are deliberately not exposed in the public response or 
 - Apply shared account-and-network rate limits to both request endpoints. Production must fail closed if the configured Redis protection is unavailable.
 - Completion endpoints must be used over HTTPS, avoid reflecting tokens into third-party resources, and never expose whether an account exists. The first-party pages apply a nonce-based script policy, `connect-src 'self'`, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`.
 - A reset link should use a configured, trusted application origin; do not construct links from the inbound Host header.
-- The `email_verified` flag is currently informational. Login and registration enforcement are intentionally not changed in this token-foundation PR.
+- Set `AXIS_REQUIRE_VERIFIED_EMAIL=true` to enforce the account policy at both login and every authenticated API request. When enabled, company registration sends a verification message and does not return an access token before verification. The default remains false for backwards-compatible development/pilot use; the production readiness gate blocks production unless it is explicitly enabled.
 
 ## Explicit limitations
 
-This change does not enforce verified-email login, implement bounce/suppression handling or delivery retries, or migrate identity runtime from SQLite to PostgreSQL. It is not a production-ready account recovery system by itself. The production-readiness gate must remain blocked until the complete API workflow and independent security/privacy review are implemented and evidenced.
+This change adds configurable verified-email enforcement, but it does not implement bounce/suppression handling or delivery retries, or migrate identity runtime from SQLite to PostgreSQL. It is not a production-ready account recovery system by itself. The production-readiness gate must remain blocked until the complete API workflow and independent security/privacy review are implemented and evidenced.
