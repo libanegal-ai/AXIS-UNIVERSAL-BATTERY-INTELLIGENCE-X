@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     # Outbound email transport. Credentials belong in deployment secrets.
     AXIS_PUBLIC_APP_URL: str | None = None
+    AXIS_REQUIRE_VERIFIED_EMAIL: bool = False
     AXIS_EMAIL_SMTP_HOST: str | None = None
     AXIS_EMAIL_SMTP_PORT: int = 587
     AXIS_EMAIL_SMTP_USERNAME: str | None = None
