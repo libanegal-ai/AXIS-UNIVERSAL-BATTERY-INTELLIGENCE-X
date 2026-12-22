@@ -16,6 +16,12 @@ from app.services.postgres_identity_runtime import login_postgres, register_comp
 IDENTITY_URL = os.getenv("AXIS_TEST_POSTGRES_IDENTITY_URL")
 TENANT_APP_URL = os.getenv("AXIS_TEST_POSTGRES_URL")
 
+
+def _psycopg_url(url: str) -> str:
+    """Convert SQLAlchemy's psycopg dialect URL to a libpq connection URI."""
+    return url.replace("postgresql+psycopg://", "postgresql://", 1)
+
+
 pytestmark = pytest.mark.skipif(
     not IDENTITY_URL or not TENANT_APP_URL,
     reason="dedicated PostgreSQL identity and tenant-app test URLs are required",
@@ -93,7 +99,7 @@ def test_wrong_tenant_membership_is_hidden_and_cross_tenant_insert_is_blocked():
             )
 
 def test_identity_runtime_role_is_non_superuser_and_nobypassrls():
-    with psycopg.connect(IDENTITY_URL) as connection:
+    with psycopg.connect(_psycopg_url(IDENTITY_URL)) as connection:
         role = connection.execute(
             """SELECT rolsuper, rolbypassrls
                FROM pg_roles WHERE rolname=current_user"""
@@ -102,7 +108,7 @@ def test_identity_runtime_role_is_non_superuser_and_nobypassrls():
 
 
 def test_tenant_application_role_cannot_read_global_identity_tables():
-    with psycopg.connect(TENANT_APP_URL) as connection:
+    with psycopg.connect(_psycopg_url(TENANT_APP_URL)) as connection:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             connection.execute("SELECT id FROM axis.identity_users LIMIT 1").fetchone()
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
