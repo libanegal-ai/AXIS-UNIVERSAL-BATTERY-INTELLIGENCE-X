@@ -6,6 +6,7 @@ PostgreSQL MFA replay/recovery operations are implemented.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -34,8 +35,6 @@ def _append_audit(connection, *, tenant_id: str, actor_user_id: str, action: str
         },
         sort_keys=True, separators=(",", ":"),
     ).encode("utf-8")
-    import hashlib
-
     digest = hashlib.sha256(canonical).hexdigest()
     connection.execute(
         """
