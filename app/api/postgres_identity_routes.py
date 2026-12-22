@@ -1,7 +1,7 @@
 """Opt-in PostgreSQL identity API pilot.
 
 This router is deliberately separate from the legacy SQLite identity API.
-Enable only after migrations 0001-0007 and the restricted identity role have
+Enable only after migrations 0001-0008 and the restricted identity role have
 been provisioned. It does not silently fall back to SQLite.
 """
 from __future__ import annotations
@@ -23,7 +23,12 @@ from app.services.postgres_account_tokens import (
     verify_postgres_email,
 )
 from app.services.postgres_identity import IdentityDatabaseConfigurationError
-from app.services.postgres_identity_auth import authenticate_postgres, revoke_all_postgres_sessions
+from app.services.postgres_identity_auth import (
+    authenticate_postgres,
+    list_postgres_sessions,
+    revoke_all_postgres_sessions,
+    revoke_postgres_session,
+)
 from app.services.postgres_identity_runtime import login_postgres, register_company_postgres
 from app.services.postgres_memberships import (
     accept_postgres_invitation,
@@ -411,6 +416,36 @@ async def confirm_mfa(
         return {"enabled": True, "recovery_codes": codes}
     except Exception as exc:
         raise _identity_failure(exc) from exc
+
+
+@router.get("/sessions")
+async def list_sessions(authorization: Annotated[str | None, Header()] = None):
+    token = _bearer_token(authorization)
+    principal = _principal(authorization)
+    try:
+        sessions = list_postgres_sessions(
+            _database_url(), principal=principal, current_token=token,
+            environment=_environment(),
+        )
+        return {"sessions": sessions}
+    except Exception as exc:
+        raise _identity_failure(exc) from exc
+
+
+@router.post("/sessions/revoke-current")
+async def revoke_current_session(authorization: Annotated[str | None, Header()] = None):
+    token = _bearer_token(authorization)
+    principal = _principal(authorization)
+    try:
+        revoked = revoke_postgres_session(
+            _database_url(), token, tenant_id=principal.tenant_id,
+            environment=_environment(),
+        )
+    except Exception as exc:
+        raise _identity_failure(exc) from exc
+    if not revoked:
+        raise HTTPException(status_code=401, detail="Session is already revoked")
+    return {"revoked": True, "reauthentication_required": True}
 
 
 @router.post("/sessions/revoke-all")
