@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from app.services.vehicle_validation import TelemetrySample
+from app.services.dataset_licensing import DatasetRightsReview, assert_commercial_use_allowed
 
 
 @dataclass(frozen=True)
@@ -36,8 +37,10 @@ def load_mapped_csv(
     cell_voltage_columns: Sequence[str] = (),
     scales: Mapping[str, float] | None = None,
     current_sign: float = 1.0,
+    rights_review: DatasetRightsReview | None = None,
+    commercial_use: bool = True,
 ) -> AdaptedDataset:
-    """Load CSV with an explicit source-to-AXIS column mapping.
+    """Load CSV with an explicit source mapping and commercial rights gate.
 
     Required mapping keys: timestamp_s, pack_voltage_v, pack_current_a,
     pack_temperature_c. Scale factors multiply source values. current_sign
@@ -47,6 +50,8 @@ def load_mapped_csv(
     missing = required - set(columns)
     if missing:
         raise ValueError("Missing AXIS column mappings: " + ", ".join(sorted(missing)))
+    if commercial_use:
+        assert_commercial_use_allowed(source, rights_review)
     if current_sign not in (-1.0, 1.0):
         raise ValueError("current_sign must be +1.0 or -1.0")
     scale_map = dict(scales or {})
