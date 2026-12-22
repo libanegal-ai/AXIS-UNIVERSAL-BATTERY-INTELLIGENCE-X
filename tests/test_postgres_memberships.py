@@ -4,8 +4,8 @@ from contextlib import contextmanager
 
 import pytest
 
-from app.services.identity import IdentityError, Principal
 from app.services import postgres_memberships as memberships
+from app.services.identity import IdentityError, Principal
 
 
 class FakeCursor:
