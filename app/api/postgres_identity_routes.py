@@ -100,6 +100,10 @@ def _mfa_key() -> str:
 
 
 def _identity_failure(exc: Exception) -> HTTPException:
+    # Preserve deliberate HTTP responses raised by configuration and validation
+    # guards; do not turn a disabled pilot (404) into a generic 503.
+    if isinstance(exc, HTTPException):
+        return exc
     if isinstance(exc, IdentityError):
         message = str(exc)
         status_code = 403 if ("permission" in message.lower() or "insufficient" in message.lower()) else 401
