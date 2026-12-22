@@ -1,6 +1,6 @@
 # AXIS account action tokens
 
-**Status: token persistence primitives implemented; API endpoints and outbound delivery integration are not yet implemented.**
+**Status: token service and pilot API endpoints implemented; email provider configuration and frontend pages remain deployment/integration tasks.**
 
 ## Included
 
@@ -11,6 +11,18 @@
 - Email verification updates the account's `email_verified` flag.
 - Password reset validates the new password using the existing identity password policy, replaces the password hash, revokes every session for the user, and writes tenant-scoped audit events.
 - SQLite schema setup is idempotent for the current identity pilot database.
+
+
+## API endpoints now included
+
+- `POST /api/v1/identity/email-verification/request`
+- `POST /api/v1/identity/email-verification/confirm`
+- `POST /api/v1/identity/password-reset/request`
+- `POST /api/v1/identity/password-reset/confirm`
+
+Request endpoints return the same generic 202 response for known and unknown eligible addresses. Account-action request and consumption routes use the shared Redis rate limiter; in production, missing/unavailable Redis protection fails closed. Public email links use only the configured `AXIS_PUBLIC_APP_URL`, which must be an HTTPS origin. The links target frontend routes `/verify-email` and `/reset-password`; those frontend pages are not part of this API change.
+
+SMTP submission failures are deliberately not exposed in the public response or logged with account/token data. Operational delivery monitoring and retry queues are not included yet. A 202 response means the request was accepted for processing, not that a message was delivered.
 
 ## Security notes
 
