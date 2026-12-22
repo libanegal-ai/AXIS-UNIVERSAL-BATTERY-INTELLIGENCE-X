@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.config import settings
@@ -31,6 +31,7 @@ from app.services.identity import (
 )
 from app.services.identity import authenticate as authenticate_user
 from app.services.identity import login as login_user
+from app.services.rate_limiting import enforce_login_rate_limit
 from app.services.vehicle_validation import (
     analyse_telemetry,
     load_telemetry_csv,
@@ -317,7 +318,8 @@ async def identity_register_company(payload: CompanyRegistrationRequest):
 
 
 @router.post("/identity/login")
-async def identity_login(payload: LoginRequest):
+async def identity_login(payload: LoginRequest, request: Request):
+    await enforce_login_rate_limit(request, payload.email)
     try:
         return login_user(
             settings.AXIS_IDENTITY_DB_PATH, payload.email, payload.password,
