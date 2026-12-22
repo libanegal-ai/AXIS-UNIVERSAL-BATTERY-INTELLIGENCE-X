@@ -1,0 +1,306 @@
+"""Pilot multi-tenant identity, company membership and RBAC.
+
+Opaque random bearer sessions are stored as hashes. Passwords use PBKDF2.
+For production, replace this with managed OIDC, MFA, rate limits and KMS.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+import sqlite3
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import uuid4
+
+PBKDF2_ITERATIONS = 600_000
+SESSION_HOURS = 12
+INVITATION_HOURS = 48
+ROLES = {"owner", "admin", "analyst", "technician", "viewer"}
+ROLE_PERMISSIONS = {
+    "owner": {"company:read", "company:manage", "members:read", "members:invite", "members:revoke", "battery:read", "battery:analyse", "audit:read"},
+    "admin": {"company:read", "company:manage", "members:read", "members:invite", "members:revoke", "battery:read", "battery:analyse", "audit:read"},
+    "analyst": {"company:read", "members:read", "battery:read", "battery:analyse"},
+    "technician": {"company:read", "battery:read", "battery:analyse"},
+    "viewer": {"company:read", "battery:read"},
+}
+
+
+class IdentityError(ValueError):
+    """Expected identity, membership or authorization failure."""
+
+
+@dataclass(frozen=True)
+class Principal:
+    user_id: str
+    email: str
+    tenant_id: str
+    company_name: str
+    role: str
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _connect(path: str | Path) -> sqlite3.Connection:
+    db = Path(path)
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS tenants (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL, created_at TEXT NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1
+        );
+        CREATE TABLE IF NOT EXISTS memberships (
+            tenant_id TEXT NOT NULL REFERENCES tenants(id),
+            user_id TEXT NOT NULL REFERENCES users(id),
+            role TEXT NOT NULL, created_at TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, user_id)
+        );
+        CREATE TABLE IF NOT EXISTS sessions (
+            token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+            expires_at TEXT NOT NULL, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS invitations (
+            token_hash TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id),
+            email TEXT NOT NULL, role TEXT NOT NULL, expires_at TEXT NOT NULL,
+            created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL
+        );
+    """)
+    return conn
+
+
+def _email(value: str) -> str:
+    normalized = value.strip().lower()
+    if len(normalized) > 254 or normalized.count("@") != 1 or " " in normalized:
+        raise IdentityError("A valid email address is required")
+    local, domain = normalized.split("@")
+    if not local or "." not in domain or domain.startswith(".") or domain.endswith("."):
+        raise IdentityError("A valid email address is required")
+    return normalized
+
+
+def _password_hash(password: str, salt: bytes | None = None) -> str:
+    if len(password) < 12 or len(password) > 256:
+        raise IdentityError("Password must be between 12 and 256 characters")
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, PBKDF2_ITERATIONS)
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt.hex()}${digest.hex()}"
+
+
+def _verify_password(password: str, encoded: str) -> bool:
+    try:
+        algorithm, iterations, salt_hex, expected = encoded.split("$")
+        if algorithm != "pbkdf2_sha256" or int(iterations) != PBKDF2_ITERATIONS:
+            return False
+        actual = hashlib.pbkdf2_hmac(
+            "sha256", password.encode(), bytes.fromhex(salt_hex), int(iterations)
+        ).hex()
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _new_session(conn: sqlite3.Connection, user_id: str) -> str:
+    token = secrets.token_urlsafe(48)
+    conn.execute(
+        "INSERT INTO sessions VALUES (?, ?, ?, ?)",
+        (_token_hash(token), user_id, (_now() + timedelta(hours=SESSION_HOURS)).isoformat(), _now().isoformat()),
+    )
+    return token
+
+
+def register_company(path: str | Path, company_name: str, email: str, password: str) -> dict:
+    name = company_name.strip()
+    if not name or len(name) > 200:
+        raise IdentityError("Company name is required (maximum 200 characters)")
+    email = _email(email)
+    encoded = _password_hash(password)
+    tenant_id, user_id = str(uuid4()), str(uuid4())
+    conn = _connect(path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+            raise IdentityError("An account with this email already exists")
+        now = _now().isoformat()
+        conn.execute("INSERT INTO tenants VALUES (?, ?, ?)", (tenant_id, name, now))
+        conn.execute("INSERT INTO users VALUES (?, ?, ?, ?, 1)", (user_id, email, encoded, now))
+        conn.execute("INSERT INTO memberships VALUES (?, ?, 'owner', ?)", (tenant_id, user_id, now))
+        token = _new_session(conn, user_id)
+        conn.commit()
+        return {"access_token": token, "token_type": "bearer", "expires_in": SESSION_HOURS * 3600,
+                "user_id": user_id, "tenant_id": tenant_id, "company_name": name, "role": "owner"}
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def login(path: str | Path, email: str, password: str) -> dict:
+    email = _email(email)
+    conn = _connect(path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        user = conn.execute("SELECT * FROM users WHERE email=? AND is_active=1", (email,)).fetchone()
+        if not user or not _verify_password(password, user["password_hash"]):
+            raise IdentityError("Invalid email or password")
+        memberships = conn.execute(
+            """SELECT m.tenant_id,m.role,t.name FROM memberships m
+               JOIN tenants t ON t.id=m.tenant_id WHERE m.user_id=? ORDER BY t.name""",
+            (user["id"],),
+        ).fetchall()
+        if not memberships:
+            raise IdentityError("Account has no active company membership")
+        selected = memberships[0]
+        token = _new_session(conn, user["id"])
+        conn.commit()
+        return {"access_token": token, "token_type": "bearer", "expires_in": SESSION_HOURS * 3600,
+                "user_id": user["id"], "tenant_id": selected["tenant_id"],
+                "company_name": selected["name"], "role": selected["role"]}
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def authenticate(path: str | Path, token: str | None) -> Principal:
+    if not token:
+        raise IdentityError("Authentication required")
+    conn = _connect(path)
+    try:
+        row = conn.execute(
+            """SELECT u.id user_id,u.email,m.tenant_id,t.name company_name,m.role
+               FROM sessions s JOIN users u ON u.id=s.user_id
+               JOIN memberships m ON m.user_id=u.id
+               JOIN tenants t ON t.id=m.tenant_id
+               WHERE s.token_hash=? AND s.expires_at>? AND u.is_active=1
+               ORDER BY m.created_at LIMIT 1""",
+            (_token_hash(token), _now().isoformat()),
+        ).fetchone()
+        if not row:
+            raise IdentityError("Session is invalid or expired")
+        return Principal(**dict(row))
+    finally:
+        conn.close()
+
+
+def require_permission(principal: Principal, permission: str) -> None:
+    if permission not in ROLE_PERMISSIONS.get(principal.role, set()):
+        raise IdentityError("Insufficient permissions")
+
+
+def invite_member(path: str | Path, principal: Principal, email: str, role: str) -> str:
+    require_permission(principal, "members:invite")
+    email = _email(email)
+    if role not in ROLES - {"owner"}:
+        raise IdentityError("Invitation role must be admin, analyst, technician or viewer")
+    token = secrets.token_urlsafe(40)
+    conn = _connect(path)
+    try:
+        now = _now()
+        conn.execute(
+            "INSERT INTO invitations VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (_token_hash(token), principal.tenant_id, email, role,
+             (now + timedelta(hours=INVITATION_HOURS)).isoformat(),
+             principal.user_id, now.isoformat()),
+        )
+        conn.commit()
+        return token
+    except sqlite3.IntegrityError as exc:
+        raise IdentityError("Unable to create invitation") from exc
+    finally:
+        conn.close()
+
+
+def accept_invitation(path: str | Path, invitation_token: str, password: str) -> dict:
+    if not invitation_token:
+        raise IdentityError("Invitation token is required")
+    conn = _connect(path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        invitation = conn.execute(
+            "SELECT * FROM invitations WHERE token_hash=? AND expires_at>?",
+            (_token_hash(invitation_token), _now().isoformat()),
+        ).fetchone()
+        if not invitation:
+            raise IdentityError("Invitation is invalid or expired")
+        encoded = _password_hash(password)
+        user = conn.execute("SELECT * FROM users WHERE email=?", (invitation["email"],)).fetchone()
+        now = _now().isoformat()
+        if user:
+            if not user["is_active"]:
+                raise IdentityError("This account is disabled")
+            user_id = user["id"]
+        else:
+            user_id = str(uuid4())
+            conn.execute("INSERT INTO users VALUES (?, ?, ?, ?, 1)",
+                         (user_id, invitation["email"], encoded, now))
+        conn.execute("INSERT INTO memberships VALUES (?, ?, ?, ?)",
+                     (invitation["tenant_id"], user_id, invitation["role"], now))
+        conn.execute("DELETE FROM invitations WHERE token_hash=?", (_token_hash(invitation_token),))
+        token = _new_session(conn, user_id)
+        conn.commit()
+        return {"access_token": token, "token_type": "bearer", "expires_in": SESSION_HOURS * 3600,
+                "user_id": user_id, "tenant_id": invitation["tenant_id"], "role": invitation["role"]}
+    except sqlite3.IntegrityError as exc:
+        conn.rollback()
+        raise IdentityError("User is already a member of this company") from exc
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def list_members(path: str | Path, principal: Principal) -> list[dict]:
+    require_permission(principal, "members:read")
+    conn = _connect(path)
+    try:
+        rows = conn.execute(
+            """SELECT u.id user_id,u.email,m.role,m.created_at
+               FROM memberships m JOIN users u ON u.id=m.user_id
+               WHERE m.tenant_id=? ORDER BY m.created_at""",
+            (principal.tenant_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def revoke_member(path: str | Path, principal: Principal, user_id: str) -> None:
+    require_permission(principal, "members:revoke")
+    if user_id == principal.user_id:
+        raise IdentityError("You cannot revoke your own membership")
+    conn = _connect(path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        target = conn.execute(
+            "SELECT role FROM memberships WHERE tenant_id=? AND user_id=?",
+            (principal.tenant_id, user_id),
+        ).fetchone()
+        if not target:
+            raise IdentityError("Member not found in this company")
+        if target["role"] == "owner":
+            raise IdentityError("Company ownership cannot be revoked through this endpoint")
+        conn.execute("DELETE FROM memberships WHERE tenant_id=? AND user_id=?",
+                     (principal.tenant_id, user_id))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
