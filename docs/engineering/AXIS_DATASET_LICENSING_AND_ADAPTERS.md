@@ -1,74 +1,80 @@
-# AXIS v2.2 — Research Dataset Register and Adapter Guide
+# AXIS v2.2 — Commercial Dataset Screening and CSV Adapter Guide
 
-**Status:** Research register and adapter implementation increment. Not a real-vehicle validation result.
+**Status:** Preliminary licence screening and generic adapter implementation. This document is not legal advice and does not claim real-vehicle validation.
 
-## Dataset register and commercial-use decision
+## 1. Commercial-use policy
 
-| Dataset | Vehicle/data | Published licence | Commercial-use decision | Adapter status |
-|---|---|---|---|---|
-| University of Leeds, DOI 10.5518/67 | Third-generation Toyota Prius, CAN/GPS, about 480 miles, about 40 parameters | CC BY 4.0 on repository record and data files | Permitted with attribution and licence compliance | Generic mapped-CSV adapter; verify downloaded headers |
-| KU Leuven EV charging, DOI 10.48804/C5PT0R | Real EV charging; voltage/current/temperature; CSV/MF4/TXT; some 1-second data | CC BY 4.0 | Permitted with attribution and licence compliance | Generic mapped-CSV adapter for CSV |
-| KU Leuven BEV energy dynamics, DOI 10.48804/8KPDTW | Real BEV charging/driving/parking, 1-second time series | CC BY 4.0 | Permitted with attribution and licence compliance | Generic mapped-CSV adapter; inspect README and headers |
-| Stanford/Mendeley, DOI 10.17632/7vdkzpnjgj.2 | Real-world EV Drive/Charge; MAT signals TimeCurr/Curr, TimeVolt/Volt, TimeTemp/Temp, optional SOC | CC BY-NC 3.0 | Do not use commercially without separate written permission | Optional MAT adapter implemented |
-| TUMFTM EV UDS, DOI 10.5281/zenodo.17532823 | EV UDS logs / battery ageing research | CC BY-NC 4.0 in repository LICENSE | Do not use commercially without separate written permission | Not yet adapted; UDS decoding and signal mapping require documentation |
+AXIS is intended for commercial use. Therefore, the default decision for any external dataset is **NOT APPROVED** until the exact dataset version and files have been reviewed and the commercial-use basis has been recorded.
 
-This is a preliminary engineering licence review, not legal advice. Confirm the exact licence for each downloaded version/file, terms, third-party rights, privacy restrictions and attribution before redistribution or commercial deployment. A data reuse licence does not automatically permit bundling original files in a commercial AXIS package.
+Do not download into the project, commit, bundle, adapt, train on, or process a dataset for a commercial AXIS workflow where:
+- the licence is non-commercial (NC);
+- the licence is missing, unclear, or inconsistent across the record and files;
+- third-party, privacy, database, contractual, or other restrictions have not been checked;
+- required attribution or other licence conditions cannot be met.
 
-## Verified source links
+Public availability is not commercial permission. Written permission must be retained where a licence does not clearly authorise the intended commercial use.
+
+## 2. Candidate sources — not yet production-approved
+
+| Dataset | Data description | Publicly stated licence | AXIS decision |
+|---|---|---|---|
+| University of Leeds Toyota Prius Gen 3, DOI 10.5518/67 | Hybrid vehicle CAN/GPS and energy data | CC BY 4.0 stated by repository | Candidate only. Verify the exact downloaded file/version, attribution, third-party rights and signal suitability before commercial acquisition or use. |
+| KU Leuven EV charging, DOI 10.48804/C5PT0R | EV charging sessions; repository record describes voltage/current/temperature and multiple formats | CC BY 4.0 stated by repository record | Candidate only. Verify each file's own notices, terms, rights, attribution and signal semantics before commercial acquisition or use. |
+| KU Leuven BEV Energy Dynamics, DOI 10.48804/8KPDTW | BEV driving, charging and parking data | CC BY 4.0 stated by repository record | Candidate only. Verify each file's own notices, terms, rights, attribution and signal semantics before commercial acquisition or use. |
+
+These entries are **not blanket legal clearance**. Until the required checks are completed and documented, treat each source as PERMISSION_PENDING and do not use it in a commercial build.
+
+## 3. Excluded sources
+
+The following sources and source-specific integrations are excluded from the commercial AXIS code and workflow unless separate written commercial permission is obtained and reviewed:
+
+- Stanford/Mendeley EV field dataset — CC BY-NC 3.0.
+- TUMFTM EV UDS — CC BY-NC 4.0.
+- Translab-SCUT EV operation data — no sufficiently clear commercial licence identified.
+- INL datasets — permissions and terms are record-specific and have not been cleared.
+
+No source files from these datasets should be included in an AXIS repository, package, model-training corpus, test fixture or commercial service without documented permission.
+
+## 4. Adapter implementation
+
+The current app.services.dataset_adapters.load_mapped_csv function is a generic CSV normaliser. It does not contain source-specific adapters for the excluded datasets and does not grant rights to any source.
+
+Callers must supply an explicit mapping for:
+- timestamp_s
+- pack_voltage_v
+- pack_current_a
+- pack_temperature_c
+
+The adapter checks duplicate/missing headers, finite numeric values, positive voltage values and strictly increasing timestamps. The caller remains responsible for verifying source headers, units, temperature meaning, current polarity, data rights and permission evidence.
+
+Do not map ambient or coolant temperature as battery-pack temperature. Do not infer missing signals, fabricate values, or assume charger-side measurements are pack-side measurements.
+
+## 5. Commercial approval evidence
+
+Before any external dataset is used commercially, maintain a review record containing:
+- publisher and dataset title;
+- DOI or canonical source URL;
+- exact dataset version and file names;
+- exact licence name, version and file-level notice;
+- source SHA-256 after lawful acquisition;
+- required attribution and licence notices;
+- third-party, privacy, database and contractual-rights review;
+- written permission reference where needed;
+- reviewer, review date and approved commercial purpose.
+
+If any required item is missing, status remains PERMISSION_PENDING and commercial use is blocked.
+
+## 6. Validation boundary
+
+A dataset licence does not prove technical suitability. A real-vehicle dataset is not automatically a battery capacity test. Do not infer cell voltages from pack voltage, battery temperature from ambient/coolant temperature, or current polarity from a column name. SOH accuracy claims require matched, documented reference capacity measurements.
+
+No OEM endorsement, certification, safety clearance, or vehicle-specific compatibility claim is established by this adapter or register.
+
+## 7. Primary candidate source records
 
 - Leeds Prius: https://archive.researchdata.leeds.ac.uk/57/
-- KU Leuven EV charging: https://doi.org/10.48804/C5PT0R
-- KU Leuven BEV energy dynamics: https://doi.org/10.48804/8KPDTW
-- Stanford EV field data: https://data.mendeley.com/datasets/7vdkzpnjgj/2
-- TUMFTM EV UDS: https://zenodo.org/records/17532823
-- TUMFTM licence: https://github.com/TUMFTM/electric-vehicle-uds-dataset/blob/main/LICENSE
+- Leeds testing method: https://archive.researchdata.leeds.ac.uk/57/2/Testing_Method.pdf
+- KU Leuven EV charging: https://rdr.kuleuven.be/dataset.xhtml?persistentId=doi:10.48804/C5PT0R
+- KU Leuven BEV Energy Dynamics: https://rdr.kuleuven.be/dataset.xhtml?persistentId=doi:10.48804/8KPDTW
 
-## Adapter design
-
-The adapter layer is explicit. It does not guess source headers, units, CAN IDs or current sign. CSV callers must supply a reviewed source-column mapping, optional unit scale factors, cell-voltage columns and current sign multiplier. The output is normalized TelemetrySample rows for the AXIS analysis service.
-
-The Stanford MAT adapter reads the documented V2 signal names. Current, voltage and temperature have separate time arrays; voltage and temperature are linearly interpolated onto current timestamps only over the shared interval. No extrapolation is performed. Source current sign is retained and must be checked against each Drive/Charge session. Optional SOC is not represented in the current TelemetrySample schema.
-
-## Usage: Leeds Prius and KU Leuven CSV
-
-Inspect the downloaded headers and confirm units before setting the mapping:
-
-\`\`\`python
-from app.services.dataset_adapters import load_mapped_csv
-
-dataset = load_mapped_csv(
-    "source_export.csv",
-    dataset_id="leeds-prius-10.5518-67",
-    columns={
-        "timestamp_s": "REPLACE_WITH_VERIFIED_TIME_HEADER",
-        "pack_voltage_v": "REPLACE_WITH_VERIFIED_PACK_VOLTAGE_HEADER",
-        "pack_current_a": "REPLACE_WITH_VERIFIED_PACK_CURRENT_HEADER",
-        "pack_temperature_c": "REPLACE_WITH_VERIFIED_PACK_TEMPERATURE_HEADER",
-    },
-    current_sign=1.0,  # verify source sign first
-)
-\`\`\`
-
-Do not use placeholders in a production mapping. If a source does not provide pack temperature or pack voltage, it does not satisfy the current AXIS v2.1 contract; do not fabricate values.
-
-## Usage: Stanford MAT
-
-Install optional dependencies:
-
-\`\`\`bash
-python -m pip install -e ".[research,dev]"
-\`\`\`
-
-\`\`\`python
-from app.services.dataset_adapters import load_stanford_ev_mat
-from app.services.vehicle_validation import analyse_telemetry
-
-adapted = load_stanford_ev_mat("Drive/session.mat")
-report = analyse_telemetry(adapted.samples)
-\`\`\`
-
-## Provenance requirements
-
-For every dataset run, retain the untouched source file and record dataset DOI/version, download URL/date, exact licence, source SHA-256, filename, vehicle/session metadata, source-to-AXIS mapping, units/scales, current sign, adapter version, transformation log, code commit and report hash.
-
-Never package NC datasets in a commercial AXIS product without written permission. Do not describe public datasets as AXIS-run vehicle tests. Results apply only to the supplied sessions and do not validate an entire vehicle model or OEM.
+*This is an engineering screening control, not a legal opinion or guarantee. Obtain qualified legal review for material commercial deployments.*
