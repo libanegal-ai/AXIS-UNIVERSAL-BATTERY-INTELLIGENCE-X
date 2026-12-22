@@ -19,6 +19,8 @@ $$;
 ALTER ROLE axis_identity_service
     NOLOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
 
+GRANT USAGE ON SCHEMA axis TO axis_identity_service;
+
 REVOKE ALL ON axis.identity_users FROM PUBLIC;
 REVOKE ALL ON axis.identity_recovery_tokens FROM PUBLIC;
 
@@ -30,7 +32,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE
 
 -- Tenant-owned data remains subject to the tables' existing forced RLS
 -- policies. The service must set axis.tenant_id transaction-locally.
-GRANT SELECT ON axis.tenants TO axis_identity_service;
+GRANT SELECT, INSERT ON axis.tenants TO axis_identity_service;
 GRANT SELECT ON axis.identity_memberships TO axis_identity_service;
 GRANT SELECT, INSERT, UPDATE, DELETE
     ON axis.identity_sessions TO axis_identity_service;
