@@ -8,51 +8,48 @@
 1. PostgreSQL migration `db/migrations/postgresql/0001_tenant_rls.sql` creates the first tenant-owned data tables:
    - `axis.battery_records`
    - `axis.telemetry_analysis_records`
-2. Both tables enable and force PostgreSQL Row-Level Security (RLS).
-3. Each policy filters and validates rows against the transaction-local `axis.tenant_id` setting. A missing setting evaluates to no matching tenant and therefore denies row access.
-4. A composite foreign key prevents a telemetry record from referencing a battery belonging to a different tenant.
-5. `app/services/tenant_database.py` validates tenant UUIDs, refuses non-PostgreSQL engines, rejects database runtime roles with SUPERUSER or BYPASSRLS, and sets tenant context with transaction-local `set_config(..., true)`.
-6. `POST /api/v1/identity/logout` revokes the current opaque bearer session. Only the SHA-256 token hash is deleted; the raw token is never persisted.
-7. Unit tests cover tenant UUID validation, non-PostgreSQL fail-closed behavior, and session revocation.
-8. Optional PostgreSQL RLS integration test verifies cross-tenant reads return no rows and cross-tenant writes are denied.
+2. Both tables enable and force PostgreSQL Row-Level Security (RLS), with tenant-scoped `USING` and `WITH CHECK` policies.
+3. A composite foreign key prevents a telemetry record from referencing a battery belonging to a different tenant.
+4. `app/services/tenant_database.py` validates tenant UUIDs, refuses non-PostgreSQL engines, rejects runtime roles with SUPERUSER or BYPASSRLS, and sets transaction-local tenant context.
+5. `POST /api/v1/identity/logout` revokes the current opaque bearer session.
+6. New authenticated endpoint: `POST /api/v1/telemetry/analyse-and-store`.
+   - Requires an AXIS bearer identity with `battery:analyse` permission.
+   - Derives tenant identity exclusively from the authenticated principal; request-supplied tenant IDs are not accepted.
+   - Validates and analyses a bounded CSV export, then stores the structured report and SHA-256 of the source bytes in PostgreSQL.
+   - Does not retain the uploaded CSV.
+   - Optional `battery_record_id` is checked by a tenant-aware composite foreign key; cross-tenant references fail.
+   - Requires `AXIS_TENANT_DATABASE_URL` to point to PostgreSQL using the restricted runtime role. If missing or unsafe, persistence fails closed.
+7. Tests cover tenant UUID validation, session revocation, endpoint authentication/configuration, PostgreSQL cross-tenant read/write isolation, and persistence isolation through the API.
 
-## Required application usage
+## API use
 
-All customer-data SQL must execute inside `tenant_transaction(engine, principal.tenant_id)`. Do not use a global SQLAlchemy session or an unscoped connection for tenant-owned tables. Do not accept a tenant ID from a request body or query parameter as authority; derive it from the authenticated principal.
+`POST /api/v1/telemetry/analyse-and-store`
 
-Example:
+Headers: `Authorization: Bearer <AXIS access token>`
 
-```python
-from app.services.tenant_database import tenant_transaction
+Multipart fields:
+- `file`: CSV export with the required AXIS telemetry columns.
+- `rated_capacity_ah`: optional numeric rated capacity.
+- `battery_record_id`: optional UUID of a battery registered in the same tenant.
 
-with tenant_transaction(engine, principal.tenant_id) as connection:
-    rows = connection.execute(
-        text("SELECT * FROM axis.battery_records ORDER BY created_at DESC")
-    ).all()
-```
+The endpoint returns the analysis report and `analysis_record_id`. It stores the report JSON and source digest, not the original CSV.
 
-The transaction helper sets a transaction-local value, so it is cleared automatically at commit/rollback and cannot bleed into a later pooled connection checkout.
+## Required application and deployment controls
 
-## Deployment and integration test procedure
-
-1. Back up the database and apply the SQL migration with a dedicated schema migration owner.
-2. Create a separate application database role that is not SUPERUSER and does not have BYPASSRLS. Do not run the application as the migration owner or PostgreSQL superuser.
-3. Grant that role only the required schema/table privileges; do not grant ownership, role-management, schema-creation or RLS-bypass privileges.
-4. Configure the application to connect through that restricted role.
-5. Route every tenant-owned query through `tenant_transaction`.
-6. Set `AXIS_TEST_POSTGRES_URL` in CI to a pre-migrated test database URL using the restricted runtime role. The integration test is skipped when this variable is absent.
-7. Run integration tests against the actual PostgreSQL major version and actual restricted runtime role.
-8. Inspect every new customer-data table and require RLS ENABLE + FORCE plus tenant-scoped USING and WITH CHECK policies before release.
+- Configure `AXIS_TENANT_DATABASE_URL` using a secret manager; do not commit credentials.
+- Apply the SQL migration using a dedicated schema migration owner.
+- Run the application using a separate non-superuser, NO-BYPASSRLS database role with only required grants.
+- All customer-data SQL must use `tenant_transaction(engine, principal.tenant_id)`.
+- Never accept a client-provided tenant ID as authorization authority.
+- Configure `AXIS_TEST_POSTGRES_URL` in CI against a migrated PostgreSQL test database and restricted runtime role.
 
 ## Scope and limitations — read before deployment
 
-- The current identity and membership store is still SQLite. This increment does not migrate identity, memberships, platform roles or identity audit to PostgreSQL.
-- The current battery telemetry analysis endpoint remains an in-memory CSV pilot and is not yet wired to persist into these PostgreSQL tables.
-- The migration protects only the two tables it creates. It does not automatically secure future tables, object storage, search indexes, caches, queues, logs, exports or backups.
-- The RLS helper is a database access primitive, not proof that every application query uses it. Application integration and PostgreSQL integration tests are still required.
-- The PostgreSQL integration test has been added but has not yet been executed against a live PostgreSQL database in this increment. A skipped test is not a passing isolation test.
-- Logout revokes the current session only. Device/session listing, revoke-all, refresh-token rotation, MFA/SSO and recovery flows remain outstanding.
-- SQLite identity audit triggers are not an independent immutable archive. External audit replication and access-change governance remain required.
-- No production secrets, live PostgreSQL deployment, customer data migration, external security review or penetration test has been performed.
+- Identity, memberships, platform roles and identity audit remain in SQLite pilot infrastructure.
+- The existing `/api/v1/telemetry/analyse` API-key endpoint remains a stateless analysis endpoint; use the new bearer-authenticated endpoint for tenant-scoped persistence.
+- Only the two tables created by the migration are protected. Future tables and external stores require explicit RLS/tenant controls.
+- The PostgreSQL integration tests run against a disposable CI database, not a production deployment or customer data.
+- No production secrets, live production database, customer-data migration, independent security review or penetration test has occurred.
+- MFA/SSO, verified email, recovery, rate limiting, session/device management and independent immutable audit replication remain outstanding.
 
-**Release gate:** engineering foundation only. Do not describe AXIS as production-grade multi-tenant or commercially production-ready until all tenant-owned tables and storage layers are covered, PostgreSQL integration/isolation tests pass using the restricted runtime role, identity is migrated and secured, and independent security review is complete.
+**Release gate:** engineering pilot only. Do not describe AXIS as production-grade multi-tenant or commercially production-ready until all tenant-owned tables and storage layers are covered, production identity is secured, all PostgreSQL isolation tests pass, and independent security review is complete.
