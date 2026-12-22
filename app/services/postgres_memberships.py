@@ -112,6 +112,8 @@ def accept_postgres_invitation(
                 (now, now, user_id),
             )
         else:
+            if mfa_code:
+                raise IdentityError("MFA code was supplied for an account without MFA")
             user_id = str(uuid4())
             conn.execute(
                 """INSERT INTO axis.identity_users
