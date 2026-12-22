@@ -98,6 +98,7 @@ def test_wrong_tenant_membership_is_hidden_and_cross_tenant_insert_is_blocked():
                 (tenant_a["tenant_id"], tenant_a["user_id"]),
             )
 
+
 def test_identity_runtime_role_is_non_superuser_and_nobypassrls():
     with psycopg.connect(_psycopg_url(IDENTITY_URL)) as connection:
         role = connection.execute(
@@ -108,7 +109,9 @@ def test_identity_runtime_role_is_non_superuser_and_nobypassrls():
 
 
 def test_tenant_application_role_cannot_read_global_identity_tables():
-    with psycopg.connect(_psycopg_url(TENANT_APP_URL)) as connection:
+    # autocommit keeps the connection usable after each expected permission error;
+    # PostgreSQL otherwise aborts the surrounding transaction on the first error.
+    with psycopg.connect(_psycopg_url(TENANT_APP_URL), autocommit=True) as connection:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             connection.execute("SELECT id FROM axis.identity_users LIMIT 1").fetchone()
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
