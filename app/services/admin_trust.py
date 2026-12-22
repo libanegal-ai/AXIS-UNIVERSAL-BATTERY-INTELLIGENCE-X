@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +19,7 @@ from typing import Any
 from uuid import uuid4
 
 from app.services.dataset_licensing import (
+    COMMERCIAL_LICENCES,
     DatasetRightsReview,
     RightsStatus,
     sign_rights_review,
@@ -160,8 +162,30 @@ def issue_dataset_approval(
     """Sign and audit an admin-attested review; does not itself grant legal rights."""
     if review.status is not RightsStatus.COMMERCIAL_APPROVED:
         raise AdminTrustError("Only explicitly approved commercial reviews can be signed")
-    if not review.source_sha256 or len(review.source_sha256) != 64:
-        raise AdminTrustError("A SHA-256 digest of the exact source file is required")
+    required = {
+        "dataset_title": review.dataset_title,
+        "source_url": review.source_url,
+        "dataset_version": review.dataset_version,
+        "file_names": review.file_names,
+        "licence_id": review.licence_id,
+        "licence_url": review.licence_url,
+        "commercial_purpose": review.commercial_purpose,
+        "reviewer": review.reviewer,
+        "reviewed_at": review.reviewed_at,
+    }
+    missing = [name for name, value in required.items() if not value]
+    if missing:
+        raise AdminTrustError("Incomplete rights review: " + ", ".join(missing))
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", review.source_sha256 or ""):
+        raise AdminTrustError("A valid SHA-256 digest of the exact source file is required")
+    if not review.third_party_rights_checked or not review.privacy_and_database_rights_checked:
+        raise AdminTrustError("Third-party and privacy/database rights checks must be confirmed")
+    if not review.legal_review_completed:
+        raise AdminTrustError("A documented rights/legal review must be completed before approval")
+    if review.licence_id not in COMMERCIAL_LICENCES and not review.permission_reference.strip():
+        raise AdminTrustError("Written commercial permission is required for licences outside the allow-list")
+    if review.licence_id == "CC-BY-4.0" and not review.attribution_text.strip():
+        raise AdminTrustError("CC-BY-4.0 approval requires recorded attribution text")
     signed = sign_rights_review(review, signing_key)
     append_trust_event(
         database_path, signing_key, event_type="DATASET_RIGHTS_APPROVED",
