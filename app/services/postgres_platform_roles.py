@@ -20,7 +20,7 @@ _API_MANAGED_ROLES = {"dataset_rights_reviewer"}
 def _has_role(connection, user_id: str, role: str) -> bool:
     row = connection.execute(
         """SELECT 1 FROM axis.identity_platform_roles
-           WHERE user_id=%s AND role=%s AND revoked_at IS NULL""",
+           WHERE user_id=%s AND role=%s AND revoked_at IS NULL FOR SHARE""",
         (user_id, role),
     ).fetchone()
     return row is not None
