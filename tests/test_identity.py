@@ -66,7 +66,8 @@ def test_invitation_cannot_grant_owner(tmp_path):
 def test_existing_user_must_prove_password_to_join_company(tmp_path):
     db = tmp_path / "identity.sqlite3"
     first = register(db, "First Fleet Ltd", "person@example.com")
-    owner = authenticate(db, first["access_token"])
+    second_company = register(db, "Second Fleet Ltd", "second-owner@example.com")
+    owner = authenticate(db, second_company["access_token"])
     invite = invite_member(db, owner, "person@example.com", "viewer")
     with pytest.raises(IdentityError, match="Existing account password"):
         accept_invitation(db, invite, "Attacker-Password-123!")
