@@ -15,6 +15,10 @@ Its mission is to make electric mobility data more accessible, trusted, interope
 
 ---
 
+## Commercial readiness status
+
+**Current status: engineering prototype — not approved for general commercial production launch.** The repository contains selected working components; the 30 engines, 16 agents, 12 product surfaces and wider ecosystem described below are planned architecture, not implemented product claims. See [Commercial Readiness Gate](docs/COMMERCIAL_READINESS_GATE.md) for evidence, release blockers and pilot criteria.
+
 ## 1. Project Vision
 
 AXIS aims to become a foundational intelligence layer for the global electric mobility economy.
