@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from uuid import uuid4
@@ -139,8 +140,12 @@ def test_live_mfa_totp_replay_and_recovery_code_are_rejected_without_new_session
     account = _register("mfa")
     principal = authenticate_postgres(IDENTITY_URL, account["access_token"])
     enrollment = begin_postgres_mfa(IDENTITY_URL, principal, MFA_KEY)
+    # Pin the enrollment code to a known TOTP time-step so the replay
+    # assertion remains deterministic even if the test crosses a 30-second edge.
+    enrollment_counter = int(time.time() // 30)
+    enrollment_code = _totp(enrollment["secret"], enrollment_counter * 30)
     recovery_codes = confirm_postgres_mfa(
-        IDENTITY_URL, principal, _totp(enrollment["secret"]), MFA_KEY
+        IDENTITY_URL, principal, enrollment_code, MFA_KEY
     )
     assert len(recovery_codes) == 10
 
@@ -156,7 +161,19 @@ def test_live_mfa_totp_replay_and_recovery_code_are_rejected_without_new_session
 
     initial_sessions = session_count()
 
-    # A valid TOTP can create one session; reusing the same time-step code cannot.
+    # The enrollment-confirmation code is already consumed by activation and
+    # must not create a login session when replayed.
+    with pytest.raises(IdentityError, match="valid MFA"):
+        login_postgres(
+            IDENTITY_URL, account["email"], "CI-Only-Strong-Password-2026!",
+            account["tenant_id"], mfa_code=enrollment_code,
+            mfa_encryption_key=MFA_KEY,
+        )
+    assert session_count() == initial_sessions
+
+    # Wait for a genuinely fresh counter before proving normal TOTP login works.
+    while int(time.time() // 30) <= enrollment_counter:
+        time.sleep(0.05)
     totp_code = _totp(enrollment["secret"])
     login_postgres(
         IDENTITY_URL, account["email"], "CI-Only-Strong-Password-2026!",
