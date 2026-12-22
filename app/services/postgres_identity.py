@@ -9,7 +9,7 @@ has a PostgreSQL implementation and migration/rollback evidence.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import Iterator
+from collections.abc import Iterator
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 import psycopg
