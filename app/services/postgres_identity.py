@@ -8,8 +8,8 @@ has a PostgreSQL implementation and migration/rollback evidence.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 from collections.abc import Iterator
+from contextlib import contextmanager
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 import psycopg
