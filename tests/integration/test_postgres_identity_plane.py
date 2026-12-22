@@ -88,15 +88,14 @@ def test_wrong_tenant_membership_is_hidden_and_cross_tenant_insert_is_blocked():
         ).fetchone()["count"]
         assert visible == 0
 
-    with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        with identity_transaction(
-            IDENTITY_URL, tenant_id=tenant_b["tenant_id"]
-        ) as connection:
-            connection.execute(
-                """INSERT INTO axis.identity_memberships
-                   (tenant_id, user_id, role) VALUES (%s, %s, 'viewer')""",
-                (tenant_a["tenant_id"], tenant_a["user_id"]),
-            )
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), identity_transaction(
+        IDENTITY_URL, tenant_id=tenant_b["tenant_id"]
+    ) as connection:
+        connection.execute(
+            """INSERT INTO axis.identity_memberships
+               (tenant_id, user_id, role) VALUES (%s, %s, 'viewer')""",
+            (tenant_a["tenant_id"], tenant_a["user_id"]),
+        )
 
 
 def test_identity_runtime_role_is_non_superuser_and_nobypassrls():
