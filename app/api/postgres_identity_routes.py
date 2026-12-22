@@ -100,6 +100,10 @@ def _mfa_key() -> str:
 
 
 def _identity_failure(exc: Exception) -> HTTPException:
+    # Preserve deliberate HTTP responses raised by configuration and validation
+    # guards; do not turn a disabled pilot (404) into a generic 503.
+    if isinstance(exc, HTTPException):
+        return exc
     if isinstance(exc, IdentityError):
         message = str(exc)
         status_code = 403 if ("permission" in message.lower() or "insufficient" in message.lower()) else 401
@@ -374,7 +378,7 @@ async def confirm_password_reset(payload: PasswordResetConfirmRequest, request: 
         raise _identity_failure(exc) from exc
     if not changed:
         raise HTTPException(status_code=400, detail="The reset link is invalid or expired for this company")
-    return {"password_reset": True, "sessions_revoked_in_tenant": True}
+    return {"password_reset": True, "sessions_invalidated_globally": True}
 
 
 @router.post("/mfa/enrol")
