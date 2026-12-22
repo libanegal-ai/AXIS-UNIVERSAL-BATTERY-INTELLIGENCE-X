@@ -1,11 +1,12 @@
-# PostgreSQL Identity Live Security Validation — v2.24
+# PostgreSQL Identity Live Security Validation — v2.25
 
 ## Purpose
 
-This change upgrades CI from a partial tenant-data RLS smoke test to an ordered,
-disposable PostgreSQL 16 identity-plane validation. It applies migrations
-0001–0007 in sequence and exercises the dedicated identity runtime role
-separately from the tenant application role.
+This change extends the v2.24 disposable PostgreSQL 16 identity-plane validation
+with live MFA lifecycle checks. It verifies TOTP replay protection and one-time
+recovery-code consumption through the dedicated restricted identity runtime
+role, including the absence of session creation after rejected second-factor
+attempts.
 
 ## CI database roles
 
@@ -38,13 +39,16 @@ schema owner:
 9. Provision the isolated identity runtime login and grant membership in the
    non-login identity service role.
 
-The dedicated identity role now has schema USAGE and INSERT permission on
+The dedicated identity role has schema USAGE and INSERT permission on
 `axis.tenants`, required for the tenant-registration transaction. Tenant RLS
 still limits the inserted tenant row to the transaction-local tenant ID.
 
 ## Live checks
 
-The integration helper converts the application's `postgresql+psycopg://` SQLAlchemy URL to a standard `postgresql://` libpq URI when opening direct psycopg connections for role-attribute and privilege-boundary assertions.
+The integration helper converts the application's
+`postgresql+psycopg://` SQLAlchemy URL to a standard `postgresql://` libpq URI
+when opening direct psycopg connections for role-attribute and privilege-boundary
+assertions.
 
 `tests/integration/test_postgres_identity_plane.py` verifies:
 
@@ -57,16 +61,27 @@ The integration helper converts the application's `postgresql+psycopg://` SQLAlc
 - Identity runtime role is non-superuser and NOBYPASSRLS.
 - Tenant application role cannot read global identity users or platform-role
   control-plane tables.
+- MFA enrollment and confirmation against live PostgreSQL.
+- A TOTP time-step code cannot be replayed to create a second session.
+- A recovery code can be consumed once and cannot be reused.
+- Rejected TOTP/recovery attempts leave the session count unchanged, validating
+  that failed MFA does not commit a bearer session.
 
 The existing tenant RLS smoke test continues to validate tenant-owned battery,
 membership and audit-row isolation through the separate tenant application role.
 
-## MFA configuration adjustment
+## MFA configuration and test boundaries
 
-The pilot API now requires the encryption key for MFA enrollment and
-confirmation operations, but does not block non-MFA login or invitation
-acceptance solely because optional MFA has not been configured. MFA-enabled
-accounts still fail closed if the key or valid second factor is unavailable.
+The pilot API requires the encryption key for MFA enrollment and confirmation,
+but does not block non-MFA login or invitation acceptance solely because
+optional MFA has not been configured. MFA-enabled accounts fail closed if the
+key or valid second factor is unavailable.
+
+The live MFA test uses a CI-only encryption key and synthetic accounts in the
+ephemeral database. It does not use customer credentials or production data.
+The test confirms the current service primitives; it does not constitute an
+external penetration test, formal cryptographic review, or proof of every
+possible concurrent-request interleaving.
 
 ## Scope and limits
 
