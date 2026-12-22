@@ -6,6 +6,7 @@ on:
       - main
       - feature/v2.5-production-tenant-isolation
       - feature/v2.6-security-session-controls
+      - feature/v2.6.1-real-redis-integration
   push:
     branches:
       - feature/v2.6.1-real-redis-integration
