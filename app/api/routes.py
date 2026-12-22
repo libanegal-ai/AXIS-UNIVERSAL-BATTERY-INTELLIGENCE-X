@@ -20,6 +20,16 @@ from app.services.admin_trust import (
     verify_trust_chain,
 )
 from app.services.dataset_licensing import DatasetRightsReview, RightsStatus
+from app.services.identity import (
+    IdentityError,
+    accept_invitation,
+    authenticate as authenticate_user,
+    invite_member,
+    list_members,
+    login as login_user,
+    register_company,
+    revoke_member,
+)
 from app.services.vehicle_validation import (
     analyse_telemetry,
     load_telemetry_csv,
@@ -256,3 +266,119 @@ async def verify_admin_audit_chain(actor_id: Annotated[str, Depends(require_admi
     except AdminTrustError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return result
+
+
+# Multi-tenant identity and company membership endpoints.
+class CompanyRegistrationRequest(BaseModel):
+    company_name: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=12, max_length=256)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class InvitationAcceptRequest(BaseModel):
+    invitation_token: str = Field(min_length=20, max_length=200)
+    password: str = Field(min_length=12, max_length=256)
+
+
+class InvitationCreateRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    role: str
+
+
+def _identity_principal(authorization: str | None):
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(status_code=401, detail="Bearer session required")
+    try:
+        return authenticate_user(settings.AXIS_IDENTITY_DB_PATH, token)
+    except IdentityError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+@router.post("/identity/register-company", status_code=201)
+async def identity_register_company(payload: CompanyRegistrationRequest):
+    try:
+        return register_company(
+            settings.AXIS_IDENTITY_DB_PATH,
+            payload.company_name,
+            payload.email,
+            payload.password,
+        )
+    except IdentityError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/identity/login")
+async def identity_login(payload: LoginRequest):
+    try:
+        return login_user(settings.AXIS_IDENTITY_DB_PATH, payload.email, payload.password)
+    except IdentityError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+@router.post("/identity/invitations/accept")
+async def identity_accept_invitation(payload: InvitationAcceptRequest):
+    try:
+        return accept_invitation(
+            settings.AXIS_IDENTITY_DB_PATH, payload.invitation_token, payload.password
+        )
+    except IdentityError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/identity/me")
+async def identity_me(authorization: str | None = Header(default=None)):
+    principal = _identity_principal(authorization)
+    return {
+        "user_id": principal.user_id,
+        "email": principal.email,
+        "tenant_id": principal.tenant_id,
+        "company_name": principal.company_name,
+        "role": principal.role,
+    }
+
+
+@router.post("/identity/invitations", status_code=201)
+async def identity_create_invitation(
+    payload: InvitationCreateRequest,
+    authorization: str | None = Header(default=None),
+):
+    principal = _identity_principal(authorization)
+    try:
+        invitation = invite_member(
+            settings.AXIS_IDENTITY_DB_PATH, principal, payload.email, payload.role
+        )
+        return {
+            "invitation_token": invitation,
+            "expires_in": 48 * 3600,
+            "delivery": "manual_pilot_only",
+            "notice": "Send this token through a verified private channel; email delivery is not configured.",
+        }
+    except IdentityError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get("/identity/members")
+async def identity_list_members(authorization: str | None = Header(default=None)):
+    principal = _identity_principal(authorization)
+    try:
+        return {"members": list_members(settings.AXIS_IDENTITY_DB_PATH, principal)}
+    except IdentityError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.delete("/identity/members/{user_id}", status_code=204)
+async def identity_revoke_member(
+    user_id: str,
+    authorization: str | None = Header(default=None),
+):
+    principal = _identity_principal(authorization)
+    try:
+        revoke_member(settings.AXIS_IDENTITY_DB_PATH, principal, user_id)
+    except IdentityError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
