@@ -43,6 +43,8 @@ def load_mapped_csv(
     current_sign: float = 1.0,
     rights_review: DatasetRightsReview | None = None,
     rights_signing_key: bytes | None = None,
+    max_file_bytes: int = 50 * 1024 * 1024,
+    max_samples: int = 500_000,
 ) -> AdaptedDataset:
     """Load CSV with an explicit source mapping and commercial rights gate.
 
@@ -54,7 +56,12 @@ def load_mapped_csv(
     missing = required - set(columns)
     if missing:
         raise ValueError("Missing AXIS column mappings: " + ", ".join(sorted(missing)))
-    assert_commercial_use_allowed(source, rights_review, rights_signing_key)
+    path = Path(source)
+    if max_file_bytes <= 0 or max_samples <= 0:
+        raise ValueError("CSV safety limits must be positive")
+    if path.stat().st_size > max_file_bytes:
+        raise ValueError("CSV exceeds the configured maximum file size")
+    assert_commercial_use_allowed(path, rights_review, rights_signing_key)
     if current_sign not in (-1.0, 1.0):
         raise ValueError("current_sign must be +1.0 or -1.0")
     scale_map = dict(scales or {})
@@ -74,6 +81,8 @@ def load_mapped_csv(
         if absent:
             raise ValueError("Source columns not found: " + ", ".join(sorted(absent)))
         for row_number, row in enumerate(reader, start=2):
+            if row_number - 1 > max_samples:
+                raise ValueError("CSV exceeds the configured maximum sample count")
             values = {
                 key: _number(row[name], key, row_number) * scale_map.get(key, 1.0)
                 for key, name in columns.items()
