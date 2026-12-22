@@ -10,8 +10,8 @@
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'axis_identity_service') THEN
-        CREATE ROLE axis_identity_service
-            NOLOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+        EXECUTE 'CREATE ROLE axis_identity_service
+            NOLOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS';
     END IF;
 END
 $$;
@@ -41,8 +41,8 @@ GRANT SELECT, INSERT ON axis.identity_audit_events TO axis_identity_service;
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'axis_app') THEN
-        REVOKE ALL ON axis.identity_users FROM axis_app;
-        REVOKE ALL ON axis.identity_recovery_tokens FROM axis_app;
+        EXECUTE 'REVOKE ALL ON axis.identity_users FROM axis_app';
+        EXECUTE 'REVOKE ALL ON axis.identity_recovery_tokens FROM axis_app';
     END IF;
 END
 $$;
