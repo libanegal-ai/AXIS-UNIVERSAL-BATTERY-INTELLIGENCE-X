@@ -8,7 +8,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Request,
+    UploadFile,
+    status,
+)
 from pydantic import BaseModel, Field
 
 from app.config import settings
@@ -31,6 +41,7 @@ from app.services.identity import (
 )
 from app.services.identity import authenticate as authenticate_user
 from app.services.identity import login as login_user
+from app.services.rate_limiting import enforce_login_rate_limit, enforce_mfa_rate_limit
 from app.services.vehicle_validation import (
     analyse_telemetry,
     load_telemetry_csv,
@@ -280,6 +291,7 @@ class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=256)
     tenant_id: str | None = None
+    mfa_code: str | None = Field(default=None, min_length=6, max_length=32)
 
 
 class InvitationAcceptRequest(BaseModel):
@@ -316,10 +328,12 @@ async def identity_register_company(payload: CompanyRegistrationRequest):
 
 
 @router.post("/identity/login")
-async def identity_login(payload: LoginRequest):
+async def identity_login(payload: LoginRequest, request: Request):
+    await enforce_login_rate_limit(request, payload.email)
     try:
         return login_user(
-            settings.AXIS_IDENTITY_DB_PATH, payload.email, payload.password, payload.tenant_id
+            settings.AXIS_IDENTITY_DB_PATH, payload.email, payload.password,
+            payload.tenant_id, payload.mfa_code
         )
     except IdentityError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
@@ -403,3 +417,73 @@ async def identity_audit(
         }
     except IdentityError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+# Session lifecycle controls — v2.6
+@router.get("/identity/sessions")
+async def identity_list_sessions(authorization: str | None = Header(default=None)):
+    principal = _identity_principal(authorization)
+    token = (authorization or "").partition(" ")[2]
+    from app.services.session_management import list_sessions
+
+    return {
+        "sessions": list_sessions(
+            settings.AXIS_IDENTITY_DB_PATH,
+            user_id=principal.user_id,
+            tenant_id=principal.tenant_id,
+            current_token=token,
+        )
+    }
+
+
+@router.post("/identity/sessions/revoke-all")
+async def identity_revoke_all_sessions(authorization: str | None = Header(default=None)):
+    principal = _identity_principal(authorization)
+    from app.services.session_management import revoke_all_sessions
+
+    revoked = revoke_all_sessions(
+        settings.AXIS_IDENTITY_DB_PATH,
+        user_id=principal.user_id,
+        tenant_id=principal.tenant_id,
+    )
+    return {
+        "revoked_sessions": revoked,
+        "reauthentication_required": True,
+        "notice": "All sessions for this user in the authenticated company have been revoked.",
+    }
+
+
+# TOTP MFA enrollment and verification — v2.6
+class MfaConfirmRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+
+
+@router.post("/identity/mfa/enrol")
+async def identity_mfa_enrol(request: Request, authorization: str | None = Header(default=None)):
+    principal = _identity_principal(authorization)
+    await enforce_mfa_rate_limit(request, principal.user_id, "enrol")
+    if not settings.AXIS_MFA_ENCRYPTION_KEY or len(settings.AXIS_MFA_ENCRYPTION_KEY) < 32:
+        raise HTTPException(status_code=503, detail="MFA encryption key is not configured")
+    from app.services.mfa import begin_mfa
+
+    try:
+        return begin_mfa(settings.AXIS_IDENTITY_DB_PATH, principal.user_id, settings.AXIS_MFA_ENCRYPTION_KEY)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/identity/mfa/confirm")
+async def identity_mfa_confirm(
+    payload: MfaConfirmRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+):
+    principal = _identity_principal(authorization)
+    await enforce_mfa_rate_limit(request, principal.user_id, "confirm")
+    from app.services.mfa import confirm_mfa
+
+    try:
+        codes = confirm_mfa(settings.AXIS_IDENTITY_DB_PATH, principal.user_id, payload.code, settings.AXIS_MFA_ENCRYPTION_KEY)
+        return {"enabled": True, "recovery_codes": codes, "notice": "Save these recovery codes now. Each code can be used once; they will not be shown again."}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
