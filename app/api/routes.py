@@ -403,3 +403,37 @@ async def identity_audit(
         }
     except IdentityError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+# Session lifecycle controls — v2.6
+@router.get("/identity/sessions")
+async def identity_list_sessions(authorization: str | None = Header(default=None)):
+    principal = _identity_principal(authorization)
+    token = (authorization or "").partition(" ")[2]
+    from app.services.session_management import list_sessions
+
+    return {
+        "sessions": list_sessions(
+            settings.AXIS_IDENTITY_DB_PATH,
+            user_id=principal.user_id,
+            tenant_id=principal.tenant_id,
+            current_token=token,
+        )
+    }
+
+
+@router.post("/identity/sessions/revoke-all")
+async def identity_revoke_all_sessions(authorization: str | None = Header(default=None)):
+    principal = _identity_principal(authorization)
+    from app.services.session_management import revoke_all_sessions
+
+    revoked = revoke_all_sessions(
+        settings.AXIS_IDENTITY_DB_PATH,
+        user_id=principal.user_id,
+        tenant_id=principal.tenant_id,
+    )
+    return {
+        "revoked_sessions": revoked,
+        "reauthentication_required": True,
+        "notice": "All sessions for this user in the authenticated company have been revoked.",
+    }
