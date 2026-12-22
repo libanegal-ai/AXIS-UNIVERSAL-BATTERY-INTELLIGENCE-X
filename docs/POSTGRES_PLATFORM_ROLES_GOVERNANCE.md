@@ -43,8 +43,10 @@ app/services/postgres_platform_roles.py provides:
 - prevention of self-grant and self-revocation;
 - transactional append-only platform audit events.
 
-The functions are not wired to FastAPI routes. Do not expose them until a
-separate control-plane API, strong administrator authentication, MFA enforcement,
+The functions are not wired to FastAPI routes. The actor_user_id argument must
+be derived only from a server-validated identity session; never accept it from a
+request body or other caller-controlled field. Do not expose these functions until
+a separate control-plane API, strong administrator authentication, MFA enforcement,
 rate limiting, approval policy and operational alerting are implemented.
 
 ## Bootstrap procedure
