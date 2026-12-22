@@ -1,4 +1,8 @@
+import sqlite3
+
 from fastapi.testclient import TestClient
+
+from app.services.identity import register_company
 
 from app.config import settings
 from app.main import app
@@ -63,3 +67,80 @@ def test_telemetry_api_rejects_invalid_csv(monkeypatch):
         files={"file": ("telemetry.csv", "wrong,headers\n1,2\n", "text/csv")},
     )
     assert response.status_code == 422
+
+
+
+def _register_platform_user(tmp_path, monkeypatch, *, privileged):
+    identity_db = tmp_path / "identity.sqlite3"
+    trust_db = tmp_path / "trust.sqlite3"
+    monkeypatch.setattr(settings, "AXIS_IDENTITY_DB_PATH", str(identity_db))
+    monkeypatch.setattr(settings, "AXIS_ADMIN_DB_PATH", str(trust_db))
+    monkeypatch.setattr(settings, "AXIS_RIGHTS_SIGNING_KEY", "test-rights-signing-key-material-32-bytes")
+    account = register_company(
+        identity_db, "AXIS Rights Review Ltd", "reviewer@example.com",
+        "Strong-Test-Password-2026!",
+    )
+    if privileged:
+        connection = sqlite3.connect(identity_db)
+        connection.execute(
+            "INSERT INTO platform_roles (user_id, role, granted_by, granted_at) "
+            "VALUES (?, 'dataset_rights_reviewer', 'offline-test-provisioning', '2026-12-22T00:00:00Z')",
+            (account["user_id"],),
+        )
+        connection.commit()
+        connection.close()
+    return account
+
+
+def _rights_review_payload():
+    return {
+        "status": "COMMERCIAL_APPROVED",
+        "dataset_title": "Synthetic rights test fixture",
+        "source_url": "https://example.invalid/synthetic",
+        "dataset_version": "test-v1",
+        "file_names": ["synthetic.csv"],
+        "licence_id": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "attribution_text": "",
+        "source_sha256": "a" * 64,
+        "third_party_rights_checked": True,
+        "privacy_and_database_rights_checked": True,
+        "commercial_purpose": "Automated authorization test only",
+        "permission_reference": "",
+        "legal_review_completed": True,
+    }
+
+
+def test_legacy_admin_token_cannot_access_dataset_rights_endpoint(tmp_path, monkeypatch):
+    account = _register_platform_user(tmp_path, monkeypatch, privileged=False)
+    monkeypatch.setattr(settings, "AXIS_ADMIN_API_TOKEN", "legacy-admin-token-for-test")
+    response = client.post(
+        "/api/v1/admin/dataset-reviews",
+        headers={"Authorization": "Bearer legacy-admin-token-for-test"},
+        json=_rights_review_payload(),
+    )
+    assert response.status_code == 401
+
+
+def test_identity_without_platform_privilege_cannot_approve_dataset(tmp_path, monkeypatch):
+    account = _register_platform_user(tmp_path, monkeypatch, privileged=False)
+    response = client.post(
+        "/api/v1/admin/dataset-reviews",
+        headers={"Authorization": f"Bearer {account['access_token']}"},
+        json=_rights_review_payload(),
+    )
+    assert response.status_code == 403
+
+
+def test_centrally_provisioned_reviewer_can_approve_and_verify(tmp_path, monkeypatch):
+    account = _register_platform_user(tmp_path, monkeypatch, privileged=True)
+    headers = {"Authorization": f"Bearer {account['access_token']}"}
+    approved = client.post(
+        "/api/v1/admin/dataset-reviews", headers=headers, json=_rights_review_payload()
+    )
+    assert approved.status_code == 200
+    assert approved.json()["review"]["reviewer"] == account["user_id"]
+    verified = client.get("/api/v1/admin/audit/verify", headers=headers)
+    assert verified.status_code == 200
+    assert verified.json()["valid"] is True
+    assert verified.json()["checked_events"] == 1
