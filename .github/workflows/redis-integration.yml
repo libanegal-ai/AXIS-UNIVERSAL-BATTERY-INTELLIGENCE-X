@@ -1,0 +1,42 @@
+name: Redis integration tests
+
+on:
+  pull_request:
+    branches:
+      - main
+      - feature/v2.5-production-tenant-isolation
+      - feature/v2.6-security-session-controls
+      - feature/v2.6.1-real-redis-integration
+  push:
+    branches:
+      - feature/v2.6.1-real-redis-integration
+
+permissions:
+  contents: read
+
+jobs:
+  redis-integration:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      AXIS_REDIS_TEST_URL: redis://localhost:6379/15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install project and test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Run real Redis integration tests
+        run: pytest -q tests/test_rate_limiting_redis_integration.py
+      - name: Lint integration tests
+        run: ruff check tests/test_rate_limiting_redis_integration.py

@@ -1,7 +1,9 @@
 """Shared Redis-backed authentication rate limiting.
 
-No process-local fallback is provided. Production authentication fails closed
-when Redis is not configured or unavailable.
+The FastAPI lifespan owns a shared async Redis client/connection pool. A
+request-scoped client is used only for direct service invocation in tests or
+non-ASGI callers. Production authentication fails closed when Redis is
+missing or unavailable.
 """
 from __future__ import annotations
 
@@ -16,11 +18,38 @@ from redis.exceptions import RedisError
 from app.config import settings
 
 _WINDOW_MS = 15 * 60 * 1000
+
+# Both keys share a Redis Cluster hash tag, so the two-key script remains
+# cluster-slot compatible. The script checks both buckets before changing
+# either counter: a rejected attempt cannot partially consume the other bucket.
 _SCRIPT = """
-local count = redis.call('INCR', KEYS[1])
-if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
-local ttl = redis.call('PTTL', KEYS[1])
-return {count, ttl}
+local identity_count = tonumber(redis.call('GET', KEYS[1]) or '0')
+local network_count = tonumber(redis.call('GET', KEYS[2]) or '0')
+local identity_limit = tonumber(ARGV[2])
+local network_limit = tonumber(ARGV[3])
+
+if identity_count >= identity_limit or network_count >= network_limit then
+    local retry_ttl = 0
+    if identity_count >= identity_limit then
+        local ttl = redis.call('PTTL', KEYS[1])
+        if ttl < 0 then ttl = tonumber(ARGV[1]) end
+        retry_ttl = math.max(retry_ttl, ttl)
+    end
+    if network_count >= network_limit then
+        local ttl = redis.call('PTTL', KEYS[2])
+        if ttl < 0 then ttl = tonumber(ARGV[1]) end
+        retry_ttl = math.max(retry_ttl, ttl)
+    end
+    return {0, retry_ttl}
+end
+
+local next_identity = redis.call('INCR', KEYS[1])
+if next_identity == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+
+local next_network = redis.call('INCR', KEYS[2])
+if next_network == 1 then redis.call('PEXPIRE', KEYS[2], ARGV[1]) end
+
+return {1, 0}
 """
 
 
@@ -52,19 +81,37 @@ async def _enforce_shared_limit(
             )
         return
 
-    client = Redis.from_url(redis_url, decode_responses=True, socket_connect_timeout=2)
     keys = (
-        (f"axis:rl:{namespace}:identity:{_digest(identity)}", identity_limit),
-        (f"axis:rl:{namespace}:network:{_digest(_client_network(request))}", network_limit),
+        f"axis:rl:{{{namespace}}}:identity:{_digest(identity)}",
+        f"axis:rl:{{{namespace}}}:network:{_digest(_client_network(request))}",
     )
+
+    application = request.scope.get("app")
+    shared_client = (
+        getattr(getattr(application, "state", None), "axis_redis", None)
+        if application is not None
+        else None
+    )
+    owns_client = shared_client is None
+    client = shared_client or Redis.from_url(
+        redis_url,
+        decode_responses=True,
+        socket_connect_timeout=2,
+        socket_timeout=2,
+    )
+
     try:
-        blocked_ttls = []
-        for key, limit in keys:
-            count, ttl = await client.eval(_SCRIPT, 1, key, window_ms)
-            if int(count) > limit:
-                blocked_ttls.append(max(1, int(ttl)))
-        if blocked_ttls:
-            retry_after = max(1, math.ceil(max(blocked_ttls) / 1000))
+        allowed, ttl = await client.eval(
+            _SCRIPT,
+            2,
+            keys[0],
+            keys[1],
+            window_ms,
+            identity_limit,
+            network_limit,
+        )
+        if not int(allowed):
+            retry_after = max(1, math.ceil(int(ttl) / 1000))
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Too many authentication attempts. Try again later.",
@@ -79,8 +126,9 @@ async def _enforce_shared_limit(
                 detail="Authentication protection is temporarily unavailable",
             ) from exc
     finally:
-        with suppress(RedisError, OSError, TimeoutError):
-            await client.aclose()
+        if owns_client:
+            with suppress(RedisError, OSError, TimeoutError):
+                await client.aclose()
 
 
 async def enforce_login_rate_limit(request: Request, email: str) -> None:
