@@ -1,6 +1,5 @@
-import sqlite3
-
 # ruff: noqa: I001
+import sqlite3
 from fastapi.testclient import TestClient
 
 from app.services.identity import register_company
