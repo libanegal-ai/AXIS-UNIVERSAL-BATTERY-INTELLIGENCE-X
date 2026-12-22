@@ -17,7 +17,7 @@ The current repository still has pilot-grade components that must be replaced or
 
 1. Identity, memberships, invitations and identity audit use SQLite. They need a supported PostgreSQL production design, migrations, transactional concurrency tests, backup/restore and tenant isolation validation.
 2. Admin trust/review storage uses SQLite and is not independent immutable audit storage.
-3. Email-verification and password-recovery token services and API routes now exist, but they are not production-complete: login does not enforce verified email, frontend flows are not included, invitation delivery remains manual, and provider delivery monitoring/bounce handling are outstanding.
+3. Email-verification and password-recovery token services and API routes now exist, but they are not production-complete: login does not enforce verified email, first-party verification/reset pages now exist, invitation delivery remains manual, and provider delivery monitoring/bounce handling are outstanding.
 4. The API has not had an independent threat model, code review or penetration test.
 5. No production infrastructure, secret manager, TLS termination, WAF/rate-based edge controls, managed Redis or managed PostgreSQL have been provisioned or validated.
 6. No tested deployment, rollback, incident response, disaster recovery, RPO/RTO or on-call process has been approved.
