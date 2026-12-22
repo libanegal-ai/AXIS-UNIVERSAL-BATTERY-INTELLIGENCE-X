@@ -99,7 +99,7 @@ def register_company_postgres(
             VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (_token_hash(token), tenant_id, user_id,
-             now + timedelta(hours=SESSION_HOURS), now),
+             now + timedelta(hours=SESSION_HOURS), now, 0),
         )
         _append_audit(
             connection, tenant_id=tenant_id, actor_user_id=user_id,
