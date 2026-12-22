@@ -3,13 +3,10 @@
 No source signal names, units, current polarity, or calibration are guessed.
 A caller must supply a reviewed mapping before data can be normalised.
 """
-from __future__ import annotations
-
 import csv
 import hashlib
 import json
 import math
-
 from dataclasses import dataclass
 from pathlib import Path
 
