@@ -120,15 +120,15 @@ def normalize_csv(
             writer = csv.DictWriter(dst, fieldnames=fields)
             writer.writeheader()
             for row_number, row in enumerate(reader, start=2):
-                def number(column: str) -> float:
+                def number(column: str, source_row=row, line_number=row_number) -> float:
                     try:
-                        value = float(row[column])
+                        value = float(source_row[column])
                     except (TypeError, ValueError) as exc:
                         raise ValueError(
-                            f"Row {row_number}: {column} must be numeric"
+                            f"Row {line_number}: {column} must be numeric"
                         ) from exc
                     if not math.isfinite(value):
-                        raise ValueError(f"Row {row_number}: {column} must be finite")
+                        raise ValueError(f"Row {line_number}: {column} must be finite")
                     return value
 
                 timestamp = number(mapping.timestamp) * mapping.time_to_seconds
