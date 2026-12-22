@@ -4,12 +4,22 @@ from __future__ import annotations
 import hmac
 import json
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
+from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.services.admin_trust import (
+    AdminTrustError,
+    authenticate_admin,
+    issue_dataset_approval,
+    revoke_dataset_approval,
+    verify_trust_chain,
+)
+from app.services.dataset_licensing import DatasetRightsReview, RightsStatus
 from app.services.vehicle_validation import (
     analyse_telemetry,
     load_telemetry_csv,
@@ -35,6 +45,58 @@ async def require_api_key(x_axis_api_key: str | None = Header(default=None)) -> 
             detail="Invalid or missing API key",
             headers={"WWW-Authenticate": "ApiKey"},
         )
+
+
+async def require_admin(authorization: str | None = Header(default=None)) -> str:
+    """Authenticate one configured administrator and return server-side actor ID."""
+    token = authorization.partition(" ")[2] if authorization else None
+    scheme = authorization.partition(" ")[0] if authorization else ""
+    if scheme.lower() != "bearer" or not authenticate_admin(
+        token, settings.AXIS_ADMIN_API_TOKEN
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing administrator credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not settings.AXIS_ADMIN_ACTOR_ID or not settings.AXIS_RIGHTS_SIGNING_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Admin actor identity or rights signing key is not configured",
+        )
+    return settings.AXIS_ADMIN_ACTOR_ID
+
+
+def _rights_key() -> bytes:
+    key = settings.AXIS_RIGHTS_SIGNING_KEY
+    if not key or len(key.encode()) < 32:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Rights signing key must contain at least 32 bytes",
+        )
+    return key.encode()
+
+
+class DatasetRightsReviewRequest(BaseModel):
+    status: RightsStatus
+    dataset_title: str = Field(min_length=1, max_length=300)
+    source_url: str = Field(min_length=1, max_length=2048)
+    dataset_version: str = Field(min_length=1, max_length=100)
+    file_names: list[str] = Field(min_length=1, max_length=100)
+    licence_id: str = Field(min_length=1, max_length=100)
+    licence_url: str = Field(min_length=1, max_length=2048)
+    attribution_text: str = Field(default="", max_length=5000)
+    source_sha256: str = Field(pattern=r"^[0-9a-fA-F]{64}$")
+    third_party_rights_checked: bool
+    privacy_and_database_rights_checked: bool
+    commercial_purpose: str = Field(min_length=1, max_length=1000)
+    permission_reference: str = Field(default="", max_length=2048)
+    legal_review_completed: bool = False
+
+
+class DatasetRightsRevocationRequest(BaseModel):
+    approval_signature: str = Field(pattern=r"^[0-9a-fA-F]{64}$")
+    reason: str = Field(min_length=5, max_length=2000)
 
 
 @router.get("/")
@@ -121,3 +183,76 @@ async def analyse_uploaded_telemetry(
         ) from exc
     finally:
         await file.close()
+
+
+@router.post("/admin/dataset-reviews")
+async def create_dataset_rights_review(
+    payload: DatasetRightsReviewRequest,
+    actor_id: Annotated[str, Depends(require_admin)],
+):
+    """Record an authenticated admin attestation and return its signed review."""
+    if len(payload.file_names) != len(set(payload.file_names)):
+        raise HTTPException(status_code=422, detail="Duplicate filenames are not allowed")
+    review = DatasetRightsReview(
+        status=payload.status,
+        dataset_title=payload.dataset_title,
+        source_url=payload.source_url,
+        dataset_version=payload.dataset_version,
+        file_names=tuple(payload.file_names),
+        licence_id=payload.licence_id,
+        licence_url=payload.licence_url,
+        attribution_text=payload.attribution_text,
+        source_sha256=payload.source_sha256.lower(),
+        third_party_rights_checked=payload.third_party_rights_checked,
+        privacy_and_database_rights_checked=payload.privacy_and_database_rights_checked,
+        commercial_purpose=payload.commercial_purpose,
+        reviewer=actor_id,
+        reviewed_at=datetime.now(timezone.utc).isoformat(),
+        permission_reference=payload.permission_reference,
+        legal_review_completed=payload.legal_review_completed,
+    )
+    try:
+        signed = issue_dataset_approval(
+            settings.AXIS_ADMIN_DB_PATH, _rights_key(), actor_id=actor_id, review=review
+        )
+    except AdminTrustError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "review": {
+            **signed.__dict__,
+            "status": signed.status.value,
+            "file_names": list(signed.file_names),
+        },
+        "notice": (
+            "Administrative attestation recorded. This endpoint does not decide "
+            "whether the source licence or other rights legally permit commercial use."
+        ),
+    }
+
+
+@router.post("/admin/dataset-reviews/revoke")
+async def revoke_dataset_rights_review(
+    payload: DatasetRightsRevocationRequest,
+    actor_id: Annotated[str, Depends(require_admin)],
+):
+    try:
+        event = revoke_dataset_approval(
+            settings.AXIS_ADMIN_DB_PATH,
+            _rights_key(),
+            actor_id=actor_id,
+            approval_signature=payload.approval_signature,
+            reason=payload.reason,
+        )
+    except AdminTrustError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"revocation_event": event, "notice": "Revocation event recorded; historical audit entries remain intact."}
+
+
+@router.get("/admin/audit/verify")
+async def verify_admin_audit_chain(actor_id: Annotated[str, Depends(require_admin)]):
+    del actor_id  # Authentication is required; verification is read-only.
+    try:
+        result = verify_trust_chain(settings.AXIS_ADMIN_DB_PATH, _rights_key())
+    except AdminTrustError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return result
