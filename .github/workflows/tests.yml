@@ -50,6 +50,7 @@ jobs:
           psql -h localhost -U postgres -d axis_test -v ON_ERROR_STOP=1 -f db/migrations/postgresql/0005_identity_email_token_grants.sql
           psql -h localhost -U postgres -d axis_test -v ON_ERROR_STOP=1 -f db/migrations/postgresql/0006_identity_membership_service_grants.sql
           psql -h localhost -U postgres -d axis_test -v ON_ERROR_STOP=1 -f db/migrations/postgresql/0007_platform_roles_governance.sql
+          psql -h localhost -U postgres -d axis_test -v ON_ERROR_STOP=1 -f db/migrations/postgresql/0008_identity_global_session_version.sql
           psql -h localhost -U postgres -d axis_test -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE axis_identity_runtime LOGIN PASSWORD 'axis_identity_runtime_pw' NOSUPERUSER NOBYPASSRLS;
           GRANT CONNECT ON DATABASE axis_test TO axis_identity_runtime;

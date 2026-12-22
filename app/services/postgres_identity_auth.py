@@ -13,7 +13,11 @@ def authenticate_postgres(database_url: str, token: str | None, *, environment: 
     with identity_transaction(database_url, environment=environment) as connection:
         connection.execute("SELECT set_config('axis.session_token_hash', %s, true)", (digest,))
         session = connection.execute(
-            "SELECT tenant_id, user_id FROM axis.identity_sessions WHERE token_hash=%s AND expires_at > now()",
+            """SELECT s.tenant_id, s.user_id
+               FROM axis.identity_sessions AS s
+               JOIN axis.identity_users AS u ON u.id=s.user_id
+               WHERE s.token_hash=%s AND s.expires_at > now()
+                 AND s.auth_version=u.auth_version""",
             (digest,),
         ).fetchone()
         if not session:
@@ -61,10 +65,12 @@ def list_postgres_sessions(database_url: str, *, principal: Principal, current_t
     with identity_transaction(database_url, tenant_id=principal.tenant_id, environment=environment) as connection:
         rows = connection.execute(
             """
-            SELECT token_hash, created_at, expires_at
-            FROM axis.identity_sessions
-            WHERE user_id=%s AND tenant_id=%s AND expires_at > now()
-            ORDER BY created_at DESC
+            SELECT s.token_hash, s.created_at, s.expires_at
+            FROM axis.identity_sessions AS s
+            JOIN axis.identity_users AS u ON u.id=s.user_id
+            WHERE s.user_id=%s AND s.tenant_id=%s AND s.expires_at > now()
+              AND s.auth_version=u.auth_version
+            ORDER BY s.created_at DESC
             """,
             (principal.user_id, principal.tenant_id),
         ).fetchall()

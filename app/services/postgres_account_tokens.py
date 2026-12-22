@@ -2,9 +2,8 @@
 
 Raw tokens are returned once to the trusted delivery boundary; only SHA-256
 digests are persisted. Tenant-scoped email verification requires an explicit
-tenant context. Password reset revokes sessions in that tenant; global
-cross-tenant session revocation requires a separately audited identity-plane
-workflow and is deliberately not implied here.
+tenant context. Password reset advances the global user's authentication
+version so bearer sessions issued in every tenant become invalid.
 """
 from __future__ import annotations
 
@@ -130,7 +129,7 @@ def reset_postgres_password(
     database_url: str, token: str, new_password: str, tenant_id: str,
     *, environment: str = "development",
 ) -> bool:
-    """Consume reset token, replace password and revoke sessions in this tenant."""
+    """Consume reset token and invalidate every tenant session via auth_version."""
     if not token or len(token) > MAX_TOKEN_LENGTH or not tenant_id:
         return False
     encoded = _password_hash(new_password)
@@ -159,8 +158,8 @@ def reset_postgres_password(
         if changed != 1:
             return False
         conn.execute(
-            """UPDATE axis.identity_users SET password_hash=%s, updated_at=%s
-               WHERE id=%s""",
+            """UPDATE axis.identity_users SET password_hash=%s, auth_version=auth_version+1,
+               updated_at=%s WHERE id=%s""",
             (encoded, now, row["user_id"]),
         )
         conn.execute(

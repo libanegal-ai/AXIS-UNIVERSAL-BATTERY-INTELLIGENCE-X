@@ -109,7 +109,7 @@ def login_user(*, mfa_enabled=True, verified=True):
         "id": "user-1", "email": "user@example.com",
         "password_hash": "test-hash", "is_active": True,
         "email_verified_at": object() if verified else None,
-        "mfa_enabled": mfa_enabled,
+        "mfa_enabled": mfa_enabled, "auth_version": 0,
     }
 
 

@@ -95,11 +95,11 @@ def register_company_postgres(
         connection.execute(
             """
             INSERT INTO axis.identity_sessions
-                (token_hash, tenant_id, user_id, expires_at, created_at)
-            VALUES (%s, %s, %s, %s, %s)
+                (token_hash, tenant_id, user_id, expires_at, created_at, auth_version)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (_token_hash(token), tenant_id, user_id,
-             now + timedelta(hours=SESSION_HOURS), now),
+             now + timedelta(hours=SESSION_HOURS), now, 0),
         )
         _append_audit(
             connection, tenant_id=tenant_id, actor_user_id=user_id,
@@ -135,7 +135,7 @@ def login_postgres(
         user = connection.execute(
             """
             SELECT id, email, password_hash, is_active, email_verified_at,
-                   mfa_enabled
+                   mfa_enabled, auth_version
             FROM axis.identity_users WHERE email=%s
             """,
             (normalized_email,),
@@ -181,11 +181,11 @@ def login_postgres(
         connection.execute(
             """
             INSERT INTO axis.identity_sessions
-                (token_hash, tenant_id, user_id, expires_at, created_at)
-            VALUES (%s, %s, %s, %s, %s)
+                (token_hash, tenant_id, user_id, expires_at, created_at, auth_version)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (_token_hash(token), tenant_id, user["id"],
-             now + timedelta(hours=SESSION_HOURS), now),
+             now + timedelta(hours=SESSION_HOURS), now, user["auth_version"]),
         )
         _append_audit(
             connection, tenant_id=tenant_id, actor_user_id=str(user["id"]),

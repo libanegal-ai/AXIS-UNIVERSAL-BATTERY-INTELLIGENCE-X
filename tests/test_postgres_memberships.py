@@ -27,6 +27,8 @@ class FakeConnection:
 
     def execute(self, query, params=()):
         self.statements.append((query, params))
+        if "SELECT auth_version FROM axis.identity_users" in query:
+            return FakeCursor({"auth_version": 0})
         return FakeCursor(self.rows.pop(0) if self.rows else None)
 
 

@@ -10,6 +10,10 @@ import pytest
 
 from app.services.identity import IdentityError
 from app.services.mfa import _totp
+from app.services.postgres_account_tokens import (
+    issue_postgres_password_reset,
+    reset_postgres_password,
+)
 from app.services.postgres_identity import identity_transaction
 from app.services.postgres_identity_auth import authenticate_postgres
 from app.services.postgres_identity_runtime import login_postgres, register_company_postgres
@@ -172,3 +176,86 @@ def test_live_mfa_totp_replay_and_recovery_code_are_rejected_without_new_session
             account["tenant_id"], mfa_code=recovery_code, mfa_encryption_key=MFA_KEY,
         )
     assert session_count() == after_recovery_login
+
+
+
+def test_live_password_recovery_invalidates_old_sessions_across_all_tenants():
+    account = _register("password-reset-target")
+    other_tenant = _register("password-reset-other-tenant")
+    unrelated_tenant = _register("password-reset-unrelated")
+
+    # One global identity is deliberately given a membership in a second tenant.
+    with identity_transaction(IDENTITY_URL, tenant_id=other_tenant["tenant_id"]) as connection:
+        connection.execute(
+            """INSERT INTO axis.identity_memberships (tenant_id, user_id, role)
+               VALUES (%s, %s, 'viewer')""",
+            (other_tenant["tenant_id"], account["user_id"]),
+        )
+    other_login = login_postgres(
+        IDENTITY_URL, account["email"], "CI-Only-Strong-Password-2026!",
+        other_tenant["tenant_id"],
+    )
+    assert authenticate_postgres(IDENTITY_URL, account["access_token"]).user_id == account["user_id"]
+    assert authenticate_postgres(IDENTITY_URL, other_login["access_token"]).user_id == account["user_id"]
+
+    raw_token = issue_postgres_password_reset(IDENTITY_URL, account["email"])
+    assert raw_token
+    token_digest = hashlib.sha256(raw_token.encode()).hexdigest()
+    with identity_transaction(IDENTITY_URL) as connection:
+        stored = connection.execute(
+            """SELECT token_hash FROM axis.identity_recovery_tokens
+               WHERE user_id=%s AND token_hash=%s""",
+            (account["user_id"], token_digest),
+        ).fetchone()
+    assert stored is not None
+    assert raw_token not in stored["token_hash"]
+
+    # A tenant without this user's membership cannot consume the global token.
+    assert not reset_postgres_password(
+        IDENTITY_URL, raw_token, "CI-Only-New-Strong-Password-2026!",
+        unrelated_tenant["tenant_id"],
+    )
+
+    def sessions(tenant_id: str) -> int:
+        with identity_transaction(IDENTITY_URL, tenant_id=tenant_id) as connection:
+            return connection.execute(
+                """SELECT count(*) AS count FROM axis.identity_sessions
+                   WHERE tenant_id=%s AND user_id=%s""",
+                (tenant_id, account["user_id"]),
+            ).fetchone()["count"]
+
+    assert sessions(account["tenant_id"]) == 1
+    assert sessions(other_tenant["tenant_id"]) == 1
+
+    assert reset_postgres_password(
+        IDENTITY_URL, raw_token, "CI-Only-New-Strong-Password-2026!",
+        account["tenant_id"],
+    )
+    assert sessions(account["tenant_id"]) == 0
+    # The other tenant's row can remain physically present, but its old auth_version
+    # no longer matches the global user's version and bearer resolution must fail.
+    assert sessions(other_tenant["tenant_id"]) == 1
+    with pytest.raises(IdentityError, match="invalid or expired"):
+        authenticate_postgres(IDENTITY_URL, account["access_token"])
+    with pytest.raises(IdentityError, match="invalid or expired"):
+        authenticate_postgres(IDENTITY_URL, other_login["access_token"])
+
+    assert not reset_postgres_password(
+        IDENTITY_URL, raw_token, "CI-Only-Another-Password-2026!",
+        account["tenant_id"],
+    )
+    with pytest.raises(IdentityError, match="Invalid email or password"):
+        login_postgres(
+            IDENTITY_URL, account["email"], "CI-Only-Strong-Password-2026!",
+            account["tenant_id"],
+        )
+    new_login = login_postgres(
+        IDENTITY_URL, account["email"], "CI-Only-New-Strong-Password-2026!",
+        account["tenant_id"],
+    )
+    assert new_login["tenant_id"] == account["tenant_id"]
+    second_tenant_login = login_postgres(
+        IDENTITY_URL, account["email"], "CI-Only-New-Strong-Password-2026!",
+        other_tenant["tenant_id"],
+    )
+    assert second_tenant_login["tenant_id"] == other_tenant["tenant_id"]

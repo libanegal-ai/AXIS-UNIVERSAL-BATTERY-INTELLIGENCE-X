@@ -1,12 +1,12 @@
-# PostgreSQL Identity Live Security Validation — v2.25
+# PostgreSQL Identity Live Security Validation — v2.26
 
 ## Purpose
 
 This change extends the v2.24 disposable PostgreSQL 16 identity-plane validation
-with live MFA lifecycle checks. It verifies TOTP replay protection and one-time
-recovery-code consumption through the dedicated restricted identity runtime
-role, including the absence of session creation after rejected second-factor
-attempts.
+with live MFA and password-recovery lifecycle checks. It verifies TOTP replay
+protection, one-time MFA recovery-code consumption, tenant-bound password reset,
+and target-tenant session revocation through the dedicated restricted identity
+runtime role.
 
 ## CI database roles
 
@@ -36,7 +36,8 @@ schema owner:
 6. `0005_identity_email_token_grants.sql`
 7. `0006_identity_membership_service_grants.sql`
 8. `0007_platform_roles_governance.sql`
-9. Provision the isolated identity runtime login and grant membership in the
+9. `0008_identity_global_session_version.sql`
+10. Provision the isolated identity runtime login and grant membership in the
    non-login identity service role.
 
 The dedicated identity role has schema USAGE and INSERT permission on
@@ -66,6 +67,17 @@ assertions.
 - A recovery code can be consumed once and cannot be reused.
 - Rejected TOTP/recovery attempts leave the session count unchanged, validating
   that failed MFA does not commit a bearer session.
+- Password-reset token digests are stored instead of raw tokens.
+- Global password reset increments the identity user's authentication version;
+  session resolution requires each tenant session's version to match it.
+- A password-reset token cannot be applied in a different tenant context and
+  remains usable for the correct tenant after that rejected attempt.
+- Successful password reset consumes the token once and changes the global
+  password while advancing the user's global authentication version.
+- Bearer sessions issued in every tenant before the reset are rejected after
+  the version advances; a stale session row in another tenant cannot authenticate.
+- Replayed password-reset tokens are rejected, the old password fails, and the
+  new password authenticates successfully.
 
 The existing tenant RLS smoke test continues to validate tenant-owned battery,
 membership and audit-row isolation through the separate tenant application role.
@@ -77,11 +89,12 @@ but does not block non-MFA login or invitation acceptance solely because
 optional MFA has not been configured. MFA-enabled accounts fail closed if the
 key or valid second factor is unavailable.
 
-The live MFA test uses a CI-only encryption key and synthetic accounts in the
-ephemeral database. It does not use customer credentials or production data.
-The test confirms the current service primitives; it does not constitute an
-external penetration test, formal cryptographic review, or proof of every
-possible concurrent-request interleaving.
+The live MFA test uses a CI-only encryption key and the password-recovery tests
+use synthetic accounts and random one-time tokens in the ephemeral database.
+They do not use customer credentials or production data. The tests confirm the
+current service primitives; they do not constitute an external penetration
+test, formal cryptographic review, or proof of every possible concurrent-request
+interleaving.
 
 ## Scope and limits
 

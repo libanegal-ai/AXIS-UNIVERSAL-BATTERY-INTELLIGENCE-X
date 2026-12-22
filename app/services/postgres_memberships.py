@@ -134,13 +134,17 @@ def accept_postgres_invitation(
         )
         if consumed.rowcount != 1:
             raise IdentityError("Invitation is invalid or expired")
+        session_auth_version = conn.execute(
+            "SELECT auth_version FROM axis.identity_users WHERE id=%s",
+            (user_id,),
+        ).fetchone()["auth_version"]
         session_token = secrets.token_urlsafe(48)
         conn.execute(
             """INSERT INTO axis.identity_sessions
-               (token_hash,tenant_id,user_id,expires_at,created_at)
-               VALUES (%s,%s,%s,%s,%s)""",
+               (token_hash,tenant_id,user_id,expires_at,created_at,auth_version)
+               VALUES (%s,%s,%s,%s,%s,%s)""",
             (_token_hash(session_token), tenant_id, user_id,
-             now + timedelta(hours=SESSION_HOURS), now),
+             now + timedelta(hours=SESSION_HOURS), now, session_auth_version),
         )
         _append_audit(
             conn, tenant_id=tenant_id, actor_user_id=user_id, action="member.joined"
