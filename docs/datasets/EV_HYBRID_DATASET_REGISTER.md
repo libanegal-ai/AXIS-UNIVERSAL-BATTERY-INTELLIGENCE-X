@@ -8,7 +8,7 @@
 
 | Dataset | Vehicle/data type | Useful signals | Licence / commercial decision | AXIS use |
 |---|---|---|---|---|
-| University of Leeds, third-generation Toyota Prius | Real HEV road/CAN and GPS data; 480 miles, approximately 40 vehicle parameters | Vehicle operation and electrical energy-flow context; inspect HEM/combined-data headers before deciding whether pack V/I/temperature are all present | **CC BY 4.0** is stated for the data files. Commercial reuse is generally permitted subject to attribution and other applicable rights. | Priority hybrid real-vehicle source. Do not assume it contains every pack-level signal required by the current validator. |
+| University of Leeds, third-generation Toyota Prius | Real 2009 Toyota Prius Gen 3 HEV road/CAN and GPS data; 72 trips, about 780 km, 26 HEM parameters | Testing-method document explicitly lists elapsed time, traction-battery current, traction-battery voltage and SOC; also ambient and engine coolant temperatures, but no traction-battery temperature signal in the listed 26 parameters. Battery: NiMH, 168 cells, 201.6 V, 6.5 Ah. | **CC BY 4.0** is stated for the data files. Commercial reuse is generally permitted subject to attribution and other applicable rights. | Best commercially reusable Hybrid candidate found. Useful real pack V/I data, but it cannot pass the current AXIS v2.1 schema without a verified battery-temperature signal or a deliberate schema extension that marks temperature unavailable; do not substitute ambient/coolant temperature. |
 | KU Leuven, EV charging datasets (DOI 10.48804/C5PT0R) | Real EV charging sessions; CSV/MF4/TXT; includes battery voltage, current, temperature and charger power; some 1-second raw data | Pack V/I/temperature and charging power | **CC BY 4.0** on repository record. Commercial reuse generally permitted with attribution. Check file-level notices and paper citation. | Priority commercial-use EV CSV source after header inspection. |
 | KU Leuven, BEV Energy Dynamics (DOI 10.48804/8KPDTW) | Real BEV drive, charge and parking sessions; about 2,310 files | High-resolution energy behaviour; raw/preprocessed examples, DBC and processing scripts | **CC BY 4.0** on repository record. Commercial reuse generally permitted with attribution. | Priority EV operational dataset; map only verified battery signals. |
 | University of Leeds Prius dataset | Real Toyota Prius Gen 3 | CAN, vehicle fuel consumption and electrical energy flows; exact battery signals depend on HEM/combined files | **CC BY 4.0** | Hybrid drive-cycle and energy-flow validation; cell-level battery validation is not established by the catalogue description. |
@@ -18,7 +18,7 @@
 
 ### Primary sources
 
-- Leeds dataset and file-level CC BY 4.0 notices: https://archive.researchdata.leeds.ac.uk/57/
+- Leeds dataset and file-level CC BY 4.0 notices: https://archive.researchdata.leeds.ac.uk/57/\n- Leeds Prius testing method and exact battery signals/specification: https://archive.researchdata.leeds.ac.uk/57/2/Testing_Method.pdf
 - KU Leuven EV charging dataset: https://rdr.kuleuven.be/dataset.xhtml?persistentId=doi:10.48804/C5PT0R
 - KU Leuven BEV Energy Dynamics: https://rdr.kuleuven.be/dataset.xhtml?persistentId=doi:10.48804/8KPDTW
 - Stanford EV dataset and CC BY-NC 3.0: https://data.mendeley.com/datasets/7vdkzpnjgj/2
@@ -71,7 +71,7 @@ Then load the normalised file using `load_telemetry_csv` from `app.services.vehi
 
 ## 3. Dataset-specific integration sequence
 
-1. **Leeds Prius HEV:** download the HEM and Combined_Data archives; inspect `header.csv`, `Data Overview.csv`, and the testing method. Map only signals actually present. If battery pack current, voltage, or temperature are missing, classify the file as a hybrid vehicle-operation dataset—not a full battery telemetry test.
+1. **Leeds Prius HEV:** the testing-method PDF confirms a 2009 Prius Gen 3 with a 201.6 V, 6.5 Ah NiMH traction battery and records elapsed time, traction-battery current, traction-battery voltage and SOC. It lists ambient and engine coolant temperatures, not battery temperature. Do not map either of those temperatures as pack temperature. Either source a valid battery-temperature channel or extend the AXIS schema to represent missing battery temperature explicitly before importing this dataset into the v2.1 analyser. Inspect `header.csv`, `Data Overview.csv`, and HEM/Combined_Data files before setting exact source column names.
 2. **KU Leuven EV charging:** inspect the preprocessed CSV and raw-file column dictionary; confirm whether the selected file has a single aligned time base and battery-side (not charger-side) voltage/current. Build a mapping for each verified file schema.
 3. **KU Leuven BEV Energy Dynamics:** use the provided example preprocessed CSV and DBC as schema evidence; do not decode raw CAN without validating the DBC version, scaling, byte order, and signal semantics.
 4. **Stanford MAT:** research-only pending permission. Its current/voltage/SOC/temperature signals have separate timestamps; a dedicated MAT adapter must preserve those time bases and perform documented alignment before producing AXIS rows. Do not use naive row-wise zipping.
