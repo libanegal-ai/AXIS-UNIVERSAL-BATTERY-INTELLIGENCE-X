@@ -5,7 +5,6 @@ from contextlib import contextmanager
 import pytest
 
 from app.services import postgres_identity_runtime as runtime
-
 from app.services.identity import IdentityError
 from app.services.postgres_identity_runtime import (
     _audit_hash,

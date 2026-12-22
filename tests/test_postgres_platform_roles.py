@@ -2,8 +2,8 @@ from contextlib import contextmanager
 
 import pytest
 
-from app.services.identity import IdentityError
 from app.services import postgres_platform_roles as roles
+from app.services.identity import IdentityError
 
 
 class FakeCursor:

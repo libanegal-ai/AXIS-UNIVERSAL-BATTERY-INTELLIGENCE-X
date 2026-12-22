@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     AXIS_TENANT_DATABASE_URL: str | None = None
     # Reserved for the staged identity migration; not yet used by API routes.
     AXIS_IDENTITY_DATABASE_URL: str | None = None
+    # Opt-in, separately namespaced PostgreSQL identity API pilot; never silently falls back.
+    AXIS_POSTGRES_IDENTITY_API_ENABLED: bool = False
 
     AXIS_RIGHTS_SIGNING_KEY: str | None = None
     AXIS_ADMIN_DB_PATH: str = "./axis_admin_trust.sqlite3"
