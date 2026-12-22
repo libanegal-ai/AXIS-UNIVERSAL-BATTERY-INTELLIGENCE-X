@@ -244,6 +244,8 @@ def accept_invitation(path: str | Path, invitation_token: str, password: str) ->
         if user:
             if not user["is_active"]:
                 raise IdentityError("This account is disabled")
+            if not _verify_password(password, user["password_hash"]):
+                raise IdentityError("Existing account password is required to join another company")
             user_id = user["id"]
         else:
             user_id = str(uuid4())
