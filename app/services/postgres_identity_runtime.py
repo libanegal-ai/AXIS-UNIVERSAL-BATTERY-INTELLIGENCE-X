@@ -181,8 +181,8 @@ def login_postgres(
         connection.execute(
             """
             INSERT INTO axis.identity_sessions
-                (token_hash, tenant_id, user_id, expires_at, created_at)
-            VALUES (%s, %s, %s, %s, %s)
+                (token_hash, tenant_id, user_id, expires_at, created_at, auth_version)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (_token_hash(token), tenant_id, user["id"],
              now + timedelta(hours=SESSION_HOURS), now, user["auth_version"]),
