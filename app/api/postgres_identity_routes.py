@@ -1,7 +1,7 @@
 """Opt-in PostgreSQL identity API pilot.
 
 This router is deliberately separate from the legacy SQLite identity API.
-Enable only after migrations 0001-0007 and the restricted identity role have
+Enable only after migrations 0001-0008 and the restricted identity role have
 been provisioned. It does not silently fall back to SQLite.
 """
 from __future__ import annotations
