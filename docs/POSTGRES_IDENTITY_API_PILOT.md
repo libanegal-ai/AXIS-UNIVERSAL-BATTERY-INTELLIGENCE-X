@@ -36,7 +36,7 @@ SQLite.
 - PATCH `/members/{user_id}/role`
 - DELETE `/members/{user_id}`
 - POST `/email-verification/request` and `/confirm`
-- POST `/password-reset/request` and `/confirm`
+- POST `/password-reset/request` (email and tenant_id required) and `/confirm`
 - POST `/mfa/enrol` and `/confirm`
 - POST `/sessions/revoke-all`
 
@@ -47,7 +47,8 @@ cross-tenant session revocation.
 ## Security boundaries
 
 - Tenant IDs are explicit on login, invitation acceptance, verification and
-  password-reset operations because tenant-owned tables use forced RLS.
+  password-reset operations because tenant-owned tables use forced RLS. Account-action
+  emails carry the tenant ID needed by the confirmation page.
 - The API never accepts the MFA encryption key from a client.
 - Platform roles remain separate from tenant membership roles.
 - Global identity tables are sensitive. This API must run as the isolated
