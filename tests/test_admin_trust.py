@@ -13,6 +13,7 @@ from app.services.admin_trust import (
 from app.services.dataset_licensing import DatasetRightsReview, RightsStatus
 
 
+# Synthetic-only key; never use this value outside tests.
 KEY = b"test-only-secret-key-material-32bytes!!"
 
 
