@@ -1,0 +1,139 @@
+"""PostgreSQL TOTP MFA enrollment and verification primitives.
+
+The caller must invoke consume_postgres_mfa_code inside the same transaction
+as login/session creation so counter advancement or recovery-code consumption
+is atomic with the authentication decision.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
+from urllib.parse import quote
+
+from cryptography.exceptions import InvalidTag
+
+from app.services.identity import IdentityError, Principal
+from app.services.mfa import ISSUER, _decrypt, _encrypt, _totp
+from app.services.postgres_identity import identity_transaction
+
+
+def begin_postgres_mfa(database_url: str, principal: Principal, encryption_key: str | None, *, environment: str = "development") -> dict:
+    """Create a pending encrypted TOTP secret for the authenticated user."""
+    secret = base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+    ciphertext = _encrypt(secret, encryption_key)
+    with identity_transaction(database_url, tenant_id=principal.tenant_id, environment=environment) as connection:
+        cursor = connection.execute(
+            """
+            UPDATE axis.identity_users
+            SET mfa_pending_secret_ciphertext=%s, updated_at=now()
+            WHERE id=%s AND is_active=TRUE
+            """,
+            (ciphertext, principal.user_id),
+        )
+        if cursor.rowcount != 1:
+            raise IdentityError("Active user account was not found")
+    label = quote(f"{ISSUER}:{principal.email}")
+    uri = f"otpauth://totp/{label}?secret={secret}&issuer={quote(ISSUER)}&algorithm=SHA1&digits=6&period=30"
+    return {"secret": secret, "otpauth_uri": uri,
+            "notice": "Store the secret securely; it is shown only during enrollment."}
+
+
+def confirm_postgres_mfa(database_url: str, principal: Principal, code: str, encryption_key: str | None, *, environment: str = "development") -> list[str]:
+    """Confirm pending TOTP enrollment and return one-time recovery codes."""
+    with identity_transaction(database_url, tenant_id=principal.tenant_id, environment=environment) as connection:
+        row = connection.execute(
+            """
+            SELECT mfa_pending_secret_ciphertext
+            FROM axis.identity_users
+            WHERE id=%s AND is_active=TRUE
+            FOR UPDATE
+            """,
+            (principal.user_id,),
+        ).fetchone()
+        if not row or not row["mfa_pending_secret_ciphertext"]:
+            raise IdentityError("No pending MFA enrollment exists")
+        try:
+            secret = _decrypt(row["mfa_pending_secret_ciphertext"], encryption_key)
+        except (InvalidTag, ValueError, TypeError) as exc:
+            raise IdentityError("Pending MFA secret cannot be decrypted") from exc
+        if len(code) != 6 or not code.isdigit() or not any(
+            hmac.compare_digest(_totp(secret, int(time.time()) + shift * 30), code)
+            for shift in (-1, 0, 1)
+        ):
+            raise IdentityError("Authenticator code is invalid")
+        recovery_codes = [secrets.token_hex(5).upper() for _ in range(10)]
+        recovery_hashes = [hashlib.sha256(item.encode()).hexdigest() for item in recovery_codes]
+        cursor = connection.execute(
+            """
+            UPDATE axis.identity_users
+            SET mfa_secret_ciphertext=%s, mfa_pending_secret_ciphertext=NULL,
+                mfa_enabled=TRUE, mfa_recovery_hashes=%s::jsonb,
+                mfa_last_counter=-1, updated_at=now()
+            WHERE id=%s
+            """,
+            (_encrypt(secret, encryption_key), json.dumps(recovery_hashes), principal.user_id),
+        )
+        if cursor.rowcount != 1:
+            raise IdentityError("MFA enrollment could not be completed")
+        return recovery_codes
+
+
+def consume_postgres_mfa_code(connection, user_id: str, code: str | None, encryption_key: str | None) -> bool:
+    """Verify TOTP or atomically consume one recovery code in caller transaction."""
+    if not code or len(code) > 128:
+        return False
+    row = connection.execute(
+        """
+        SELECT mfa_enabled, mfa_secret_ciphertext, mfa_recovery_hashes, mfa_last_counter
+        FROM axis.identity_users WHERE id=%s AND is_active=TRUE FOR UPDATE
+        """,
+        (user_id,),
+    ).fetchone()
+    if not row or not row["mfa_enabled"] or not row["mfa_secret_ciphertext"]:
+        return False
+    try:
+        secret = _decrypt(row["mfa_secret_ciphertext"], encryption_key)
+    except (InvalidTag, ValueError, TypeError):
+        return False
+
+    if len(code) == 6 and code.isdigit():
+        current_counter = int(time.time() // 30)
+        last_counter = int(row["mfa_last_counter"])
+        matched_counter = next(
+            (counter for counter in (current_counter - 1, current_counter, current_counter + 1)
+             if counter > last_counter and hmac.compare_digest(_totp(secret, counter * 30), code)),
+            None,
+        )
+        if matched_counter is not None:
+            connection.execute(
+                """
+                UPDATE axis.identity_users SET mfa_last_counter=%s, updated_at=now()
+                WHERE id=%s AND mfa_last_counter < %s
+                """,
+                (matched_counter, user_id, matched_counter),
+            )
+            return True
+
+    recovery_hashes = row["mfa_recovery_hashes"]
+    if isinstance(recovery_hashes, str):
+        try:
+            recovery_hashes = json.loads(recovery_hashes)
+        except json.JSONDecodeError:
+            return False
+    if not isinstance(recovery_hashes, list):
+        return False
+    candidate = hashlib.sha256(code.strip().upper().encode()).hexdigest()
+    matched = next((item for item in recovery_hashes
+                    if isinstance(item, str) and hmac.compare_digest(item, candidate)), None)
+    if matched is None:
+        return False
+    remaining = [item for item in recovery_hashes if item != matched]
+    connection.execute(
+        "UPDATE axis.identity_users SET mfa_recovery_hashes=%s::jsonb, updated_at=now() WHERE id=%s",
+        (json.dumps(remaining), user_id),
+    )
+    return True
