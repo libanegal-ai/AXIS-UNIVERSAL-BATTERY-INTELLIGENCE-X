@@ -46,7 +46,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.include_router(router)\napp.include_router(account_pages_router)
+app.include_router(router)
+app.include_router(account_pages_router)
 app.include_router(tenant_telemetry_router)
 
 
