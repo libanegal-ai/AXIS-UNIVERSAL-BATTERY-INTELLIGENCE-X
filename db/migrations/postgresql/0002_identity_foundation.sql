@@ -117,7 +117,7 @@ DO $$
 DECLARE table_name TEXT;
 BEGIN
   FOREACH table_name IN ARRAY ARRAY[
-    'tenants','identity_memberships','identity_sessions','identity_invitations',
+    'identity_memberships','identity_sessions','identity_invitations',
     'identity_email_tokens','identity_audit_events'
   ] LOOP
     EXECUTE format('ALTER TABLE axis.%I ENABLE ROW LEVEL SECURITY', table_name);
@@ -129,7 +129,14 @@ BEGIN
       table_name || '_tenant_isolation', table_name
     );
   END LOOP;
-END $$;
+END $;
+
+ALTER TABLE axis.tenants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE axis.tenants FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenants_tenant_isolation ON axis.tenants;
+CREATE POLICY tenants_tenant_isolation ON axis.tenants
+  USING (id = NULLIF(current_setting('axis.tenant_id', true), '')::uuid)
+  WITH CHECK (id = NULLIF(current_setting('axis.tenant_id', true), '')::uuid);
 
 CREATE OR REPLACE FUNCTION axis.reject_identity_audit_mutation()
 RETURNS trigger LANGUAGE plpgsql AS $$
