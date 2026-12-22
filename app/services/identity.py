@@ -107,6 +107,15 @@ def _connect(path: str | Path) -> sqlite3.Connection:
     }
     if "tenant_id" not in session_columns:
         conn.execute("ALTER TABLE sessions ADD COLUMN tenant_id TEXT REFERENCES tenants(id)")
+    user_columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+    for column, definition in (
+        ("mfa_secret", "TEXT"),
+        ("mfa_pending_secret", "TEXT"),
+        ("mfa_enabled", "INTEGER NOT NULL DEFAULT 0"),
+        ("mfa_recovery_hashes", "TEXT NOT NULL DEFAULT '[]'"),
+    ):
+        if column not in user_columns:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
     return conn
 
 
@@ -204,7 +213,10 @@ def register_company(path: str | Path, company_name: str, email: str, password: 
         conn.close()
 
 
-def login(path: str | Path, email: str, password: str, tenant_id: str | None = None) -> dict:
+def login(
+    path: str | Path, email: str, password: str,
+    tenant_id: str | None = None, mfa_code: str | None = None,
+) -> dict:
     email = _email(email)
     conn = _connect(path)
     try:
@@ -212,6 +224,11 @@ def login(path: str | Path, email: str, password: str, tenant_id: str | None = N
         user = conn.execute("SELECT * FROM users WHERE email=? AND is_active=1", (email,)).fetchone()
         if not user or not _verify_password(password, user["password_hash"]):
             raise IdentityError("Invalid email or password")
+        if user["mfa_enabled"]:
+            from app.services.mfa import consume_mfa_code
+
+            if not mfa_code or not consume_mfa_code(conn, user["id"], mfa_code):
+                raise IdentityError("A valid MFA authenticator or recovery code is required")
         memberships = conn.execute(
             """SELECT m.tenant_id,m.role,t.name FROM memberships m
                JOIN tenants t ON t.id=m.tenant_id WHERE m.user_id=? ORDER BY t.name""",
