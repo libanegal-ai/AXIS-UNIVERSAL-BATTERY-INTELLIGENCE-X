@@ -30,13 +30,6 @@ class AdminTrustError(RuntimeError):
     """Raised when the administrative trust operation cannot be completed."""
 
 
-def authenticate_admin(provided_token: str | None, configured_token: str | None) -> bool:
-    """Constant-time comparison; no configured token means closed access."""
-    if not provided_token or not configured_token:
-        return False
-    return hmac.compare_digest(provided_token.encode(), configured_token.encode())
-
-
 def _connect(database_path: str | Path) -> sqlite3.Connection:
     path = Path(database_path)
     path.parent.mkdir(parents=True, exist_ok=True)
