@@ -12,6 +12,10 @@ from app.services.identity import IdentityError
 from app.services.mfa import _totp
 from app.services.postgres_identity import identity_transaction
 from app.services.postgres_identity_auth import authenticate_postgres
+from app.services.postgres_account_tokens import (
+    issue_postgres_password_reset,
+    reset_postgres_password,
+)
 from app.services.postgres_identity_runtime import login_postgres, register_company_postgres
 from app.services.postgres_mfa import begin_postgres_mfa, confirm_postgres_mfa
 
@@ -172,3 +176,67 @@ def test_live_mfa_totp_replay_and_recovery_code_are_rejected_without_new_session
             account["tenant_id"], mfa_code=recovery_code, mfa_encryption_key=MFA_KEY,
         )
     assert session_count() == after_recovery_login
+
+
+
+def test_live_password_recovery_is_tenant_bound_single_use_and_revokes_only_target_sessions():
+    account = _register("password-reset-target")
+    other_tenant = _register("password-reset-other-tenant")
+    raw_token = issue_postgres_password_reset(IDENTITY_URL, account["email"])
+    assert raw_token
+
+    token_digest = hashlib.sha256(raw_token.encode()).hexdigest()
+    with identity_transaction(IDENTITY_URL) as connection:
+        stored = connection.execute(
+            """SELECT token_hash FROM axis.identity_recovery_tokens
+               WHERE user_id=%s AND token_hash=%s""",
+            (account["user_id"], token_digest),
+        ).fetchone()
+    assert stored is not None
+    assert raw_token not in stored["token_hash"]
+
+    # A token cannot be applied inside a different tenant context, and the
+    # failed attempt must not consume it.
+    assert not reset_postgres_password(
+        IDENTITY_URL, raw_token, "CI-Only-New-Strong-Password-2026!",
+        other_tenant["tenant_id"],
+    )
+
+    def sessions(tenant_id: str, user_id: str) -> int:
+        with identity_transaction(IDENTITY_URL, tenant_id=tenant_id) as connection:
+            return connection.execute(
+                """SELECT count(*) AS count FROM axis.identity_sessions
+                   WHERE tenant_id=%s AND user_id=%s""",
+                (tenant_id, user_id),
+            ).fetchone()["count"]
+
+    target_sessions_before = sessions(account["tenant_id"], account["user_id"])
+    other_sessions_before = sessions(
+        other_tenant["tenant_id"], other_tenant["user_id"]
+    )
+    assert target_sessions_before == 1
+    assert other_sessions_before == 1
+
+    assert reset_postgres_password(
+        IDENTITY_URL, raw_token, "CI-Only-New-Strong-Password-2026!",
+        account["tenant_id"],
+    )
+    assert sessions(account["tenant_id"], account["user_id"]) == 0
+    assert sessions(other_tenant["tenant_id"], other_tenant["user_id"]) == other_sessions_before
+
+    # The recovery token is one-use; a successful reset invalidates replay.
+    assert not reset_postgres_password(
+        IDENTITY_URL, raw_token, "CI-Only-Another-Password-2026!",
+        account["tenant_id"],
+    )
+
+    with pytest.raises(IdentityError, match="Invalid email or password"):
+        login_postgres(
+            IDENTITY_URL, account["email"], "CI-Only-Strong-Password-2026!",
+            account["tenant_id"],
+        )
+    new_login = login_postgres(
+        IDENTITY_URL, account["email"], "CI-Only-New-Strong-Password-2026!",
+        account["tenant_id"],
+    )
+    assert new_login["tenant_id"] == account["tenant_id"]
