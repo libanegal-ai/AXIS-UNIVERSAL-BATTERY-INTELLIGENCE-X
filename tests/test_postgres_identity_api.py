@@ -1,4 +1,4 @@
-from types import SimpleNamespace
+import asyncio
 
 import pytest
 from fastapi import HTTPException
@@ -29,8 +29,7 @@ def test_mfa_key_fails_closed_when_missing_or_short(monkeypatch):
     assert exc.value.status_code == 503
 
 
-@pytest.mark.asyncio
-async def test_revoke_all_sessions_passes_principal_by_keyword(monkeypatch):
+def test_revoke_all_sessions_passes_principal_by_keyword(monkeypatch):
     principal = Principal(
         user_id="user-1", email="user@example.com", tenant_id="tenant-1",
         company_name="Example", role="owner",
@@ -45,7 +44,7 @@ async def test_revoke_all_sessions_passes_principal_by_keyword(monkeypatch):
         return 2
 
     monkeypatch.setattr(api, "revoke_all_postgres_sessions", revoke)
-    result = await api.revoke_all_sessions("Bearer opaque-token")
+    result = asyncio.run(api.revoke_all_sessions("Bearer opaque-token"))
     assert result["revoked_sessions"] == 2
     assert calls == {
         "database_url": "postgresql://identity/db",
