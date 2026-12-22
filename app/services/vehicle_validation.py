@@ -61,9 +61,19 @@ def _finite_number(value: str, field: str, row_number: int) -> float:
     return number
 
 
-def load_telemetry_csv(source: str | Path) -> list[TelemetrySample]:
-    """Load a CSV with required pack columns and optional cell_voltage_N_v columns."""
-    with open(source, newline="", encoding="utf-8-sig") as handle:
+def load_telemetry_csv(
+    source: str | Path,
+    *,
+    max_file_bytes: int = 50 * 1024 * 1024,
+    max_samples: int = 500_000,
+) -> list[TelemetrySample]:
+    """Load a bounded CSV with required pack columns and optional cell channels."""
+    path = Path(source)
+    if max_file_bytes <= 0 or max_samples <= 0:
+        raise ValueError("CSV safety limits must be positive")
+    if path.stat().st_size > max_file_bytes:
+        raise ValueError("CSV exceeds the configured maximum file size")
+    with open(path, newline="", encoding="utf-8-sig") as handle:
         reader = csv.DictReader(handle)
         headers = reader.fieldnames or []
         if len(headers) != len(set(headers)):
@@ -86,6 +96,8 @@ def load_telemetry_csv(source: str | Path) -> list[TelemetrySample]:
         )
         samples: list[TelemetrySample] = []
         for row_number, row in enumerate(reader, start=2):
+            if row_number - 1 > max_samples:
+                raise ValueError("CSV exceeds the configured maximum sample count")
             cells = tuple(_finite_number(row[name], name, row_number) for name in cell_columns
                           if row.get(name, "").strip())
             sample = TelemetrySample(
