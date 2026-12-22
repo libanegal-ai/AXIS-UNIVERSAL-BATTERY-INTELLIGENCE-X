@@ -82,17 +82,23 @@ No OEM endorsement, certification, safety clearance, or vehicle-specific compati
 
 ## 8. Runtime commercial rights gate
 
-The adapter now defaults to commercial mode. A call to load_mapped_csv without a complete DatasetRightsReview is rejected. The review must:
-- have status COMMERCIAL_APPROVED;
+The adapter defaults to deny. Every CSV import must supply a complete rights review and a server-held signing key. A missing review, missing key, unknown status, unapproved licence, incomplete evidence, malformed digest, signature mismatch, filename mismatch or source-byte mismatch blocks ingestion.
+
+The review must:
 - identify the exact dataset version, source URL and filename;
 - identify the licence and licence URL;
 - record attribution for CC-BY-4.0;
 - confirm third-party and privacy/database rights checks;
 - record the intended commercial purpose, reviewer and review date;
-- include the exact source-file SHA-256.
+- include the exact source-file SHA-256;
+- carry a valid HMAC-SHA256 approval signature.
 
-The default licence allow-list is deliberately narrow: CC-BY-4.0 and CC0-1.0. Other licence types, including non-commercial licences, are denied unless a separate written commercial permission reference and completed legal review are recorded. This exception is not automatic approval: the evidence must be independently assessed before a COMMERCIAL_APPROVED review is issued.
+The signing key must contain at least 32 bytes, be held only by a trusted backend/admin workflow and stored in a managed secret store or protected deployment secret. Never commit it, include it in a ZIP/package, expose it to clients, or use the synthetic test key outside automated tests. Production signing must be performed only after a documented human rights review. Key rotation, reviewer identity, access control, revocation and immutable audit retention still require a production administrative service.
 
-The SHA-256 check binds the approval record to the exact file bytes. Any changed file requires a new review. The gate is an engineering safeguard, not a substitute for legal review and not protection against a dishonest or incorrectly completed review record.
+The default licence allow-list is deliberately narrow: CC-BY-4.0 and CC0-1.0. Other licence types, including non-commercial licences, are denied unless separate written commercial permission and completed legal review are recorded. This exception is not automatic approval: evidence must be independently assessed before a COMMERCIAL_APPROVED review is signed.
 
-The current CSV adapter has no rights-check bypass: every import must supply an approved rights review. Synthetic test fixtures use explicit fixture-only review records in the automated tests. If a separate research workflow is ever required, it must be isolated from the commercial ingestion path rather than bypassing this gate.
+The SHA-256 check binds approval to exact file bytes. Any changed file requires a new review. The HMAC prevents callers without the trusted key from fabricating or altering an approval record, but it does not establish that the underlying legal review was correct. The gate is an engineering safeguard, not a legal opinion or guarantee.
+
+The generic CSV adapter enforces a default 50 MiB file-size limit and 500,000-sample limit. Deployments must review these limits against their operational requirements. The source mapping must contain exactly the required AXIS pack fields, use distinct source columns and keep cell-voltage channels separate.
+
+Synthetic test fixtures use a test-only signing key in automated tests. That key is public in source and has no production authority.
