@@ -279,3 +279,39 @@ def test_protected_http_routes_reject_missing_bearer_session(monkeypatch):
     response = client.get("/api/v1/postgres-identity/members")
     assert response.status_code == 401
     assert response.json()["detail"] == "Bearer session required"
+
+
+def test_http_session_inventory_and_current_revoke_dispatch(monkeypatch):
+    client = _client(monkeypatch)
+    calls = {"listed": [], "revoked": []}
+
+    def list_sessions(database_url, *, principal, current_token, environment):
+        calls["listed"].append((database_url, principal, current_token, environment))
+        return [
+            {"created_at": "2026-12-23T00:00:00Z", "expires_at": "2026-12-24T00:00:00Z",
+             "is_current": True}
+        ]
+
+    def revoke_session(database_url, token, *, tenant_id, environment):
+        calls["revoked"].append((database_url, token, tenant_id, environment))
+        return True
+
+    monkeypatch.setattr(api, "list_postgres_sessions", list_sessions)
+    monkeypatch.setattr(api, "revoke_postgres_session", revoke_session)
+    headers = {"Authorization": "Bearer synthetic-session"}
+
+    inventory = client.get("/api/v1/postgres-identity/sessions", headers=headers)
+    assert inventory.status_code == 200
+    assert inventory.json()["sessions"][0]["is_current"] is True
+    assert calls["listed"][0][2] == "synthetic-session"
+
+    revoked = client.post(
+        "/api/v1/postgres-identity/sessions/revoke-current", headers=headers
+    )
+    assert revoked.status_code == 200
+    assert revoked.json() == {
+        "revoked": True, "reauthentication_required": True,
+    }
+    assert calls["revoked"][0][1:] == (
+        "synthetic-session", "tenant-1", "test",
+    )
