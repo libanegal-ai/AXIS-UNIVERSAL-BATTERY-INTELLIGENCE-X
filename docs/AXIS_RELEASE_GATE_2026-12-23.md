@@ -53,11 +53,14 @@ evidence that those capabilities are already operational.
 
 Before PostgreSQL identity can be enabled for customer traffic:
 
-1. Obtain explicit product/security approval of account-wide password recovery.
-   The current schema stores credentials globally; a successful reset advances
-   the global auth version and invalidates old sessions across tenants. The
-   tenant ID in the email link is confirmation context and is not currently
-   cryptographically bound to the recovery token at issuance.
+1. **Product-policy decision recorded (23 December 2026):** the project
+   owner approved account-wide password recovery for the current global-identity
+   model. A successful reset advances the global auth version and invalidates
+   old sessions across tenants. The tenant ID in the email link remains
+   confirmation context and is not currently cryptographically bound to the
+   recovery token at issuance. The approval is recorded in PR #31. This closes
+   the policy-choice gate, but does not constitute independent security
+   assurance or production-release approval.
 2. Complete live HTTP-to-PostgreSQL tests for every route and negative case.
 3. Review actual production database grants, RLS policies and runtime role
    provisioning.
