@@ -380,6 +380,7 @@ def _send_account_action_email(email: str, token: str, *, purpose: str) -> None:
 @router.post("/identity/email-verification/request", status_code=202)
 async def identity_request_email_verification(payload: AccountEmailRequest, request: Request):
     await enforce_account_action_rate_limit(request, payload.email, "verification_request")
+    _account_email_base_url()
     from app.services.account_tokens import issue_action_token
 
     try:
@@ -408,6 +409,7 @@ async def identity_confirm_email_verification(payload: AccountTokenRequest, requ
 @router.post("/identity/password-reset/request", status_code=202)
 async def identity_request_password_reset(payload: AccountEmailRequest, request: Request):
     await enforce_account_action_rate_limit(request, payload.email, "recovery_request")
+    _account_email_base_url()
     from app.services.account_tokens import issue_action_token
 
     try:
