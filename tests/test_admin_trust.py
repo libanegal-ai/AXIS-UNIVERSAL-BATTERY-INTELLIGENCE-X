@@ -1,5 +1,7 @@
 from dataclasses import replace
 
+import pytest
+
 from app.services.admin_trust import (
     AdminTrustError,
     append_trust_event,
@@ -9,8 +11,6 @@ from app.services.admin_trust import (
     verify_trust_chain,
 )
 from app.services.dataset_licensing import DatasetRightsReview, RightsStatus
-
-import pytest
 
 
 KEY = b"test-only-secret-key-material-32bytes!!"
