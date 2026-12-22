@@ -40,7 +40,7 @@ This increment is a controlled pilot foundation, not a full IAM system:
 - SQLite is suitable only for a controlled single-instance pilot. Production needs managed transactional storage, backups, restricted access and off-host immutable/WORM audit replication.
 - Database triggers and an HMAC chain are tamper-evident controls, not protection against a fully privileged database/key administrator. Export/replicate audit events to an independent security account.
 - Key rotation/revocation and historical key-version management need a formal KMS-backed implementation.
-- Revocation events are recorded, but callers of dataset adapters must also consult a trusted current approval/revocation registry before use. The existing adapter's standalone signed-review check does not automatically query this registry.
+- Dataset adapter imports require the trusted approval registry, verify the audit chain, and deny approvals that are absent or revoked. Registry unavailability or tampering fails closed.
 - No legal opinion, certification, dataset licence guarantee or regulatory approval is provided.
 
 Never approve a dataset merely because it is publicly downloadable. If commercial rights are unclear, keep it pending and exclude it from commercial use.
