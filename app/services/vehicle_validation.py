@@ -10,8 +10,8 @@ import csv
 import json
 import math
 from dataclasses import asdict, dataclass
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 
 @dataclass(frozen=True)
