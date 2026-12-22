@@ -123,8 +123,12 @@ def test_commercial_adapter_denies_missing_rights_review(tmp_path):
     path = tmp_path / "source.csv"
     path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
     with pytest.raises(PermissionError, match="No dataset rights review"):
-        load_mapped_csv(path, dataset_id="unapproved", columns=mapping(),
-                        rights_signing_key=TEST_SIGNING_KEY)
+        load_mapped_csv(
+            path,
+            dataset_id="unapproved",
+            columns=mapping(),
+            rights_signing_key=TEST_SIGNING_KEY,
+        )
 
 
 def test_commercial_adapter_denies_missing_signing_key(tmp_path):
@@ -160,8 +164,13 @@ def test_commercial_adapter_denies_noncommercial_licence(tmp_path):
     path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
     review = approved_review(path)
     review = sign_rights_review(
-        DatasetRightsReview(**{**review.__dict__, "licence_id": "CC-BY-NC-4.0",
-                               "approval_signature": ""}),
+        DatasetRightsReview(
+            **{
+                **review.__dict__,
+                "licence_id": "CC-BY-NC-4.0",
+                "approval_signature": "",
+            }
+        ),
         TEST_SIGNING_KEY,
     )
     with pytest.raises(PermissionError, match="written commercial permission"):
@@ -182,8 +191,13 @@ def test_commercial_adapter_denies_malformed_hash(tmp_path):
     path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
     review = approved_review(path)
     review = sign_rights_review(
-        DatasetRightsReview(**{**review.__dict__, "source_sha256": "not-a-hash",
-                               "approval_signature": ""}),
+        DatasetRightsReview(
+            **{
+                **review.__dict__,
+                "source_sha256": "not-a-hash",
+                "approval_signature": "",
+            }
+        ),
         TEST_SIGNING_KEY,
     )
     with pytest.raises(PermissionError, match="valid SHA-256"):
@@ -203,5 +217,5 @@ def test_commercial_adapter_denies_short_signing_key(tmp_path):
     path = tmp_path / "source.csv"
     path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
     review = approved_review(path)
-    with pytest.raises(ValueError, match="at least 32 bytes"):
+    with pytest.raises(PermissionError, match="signing key is unavailable"):
         load(path, rights_signing_key=b"short")
