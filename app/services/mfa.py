@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -12,6 +13,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.services.identity import _connect
@@ -109,7 +111,7 @@ def consume_mfa_code(conn: sqlite3.Connection, user_id: str, code: str) -> bool:
 
     try:
         secret = _decrypt(row["mfa_secret"], settings.AXIS_MFA_ENCRYPTION_KEY)
-    except Exception:
+    except (InvalidTag, ValueError, binascii.Error):
         return False
     if len(code) == 6 and code.isdigit():
         current_counter = int(time.time() // 30)
