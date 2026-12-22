@@ -465,12 +465,28 @@ def _identity_principal(authorization: str | None):
 @router.post("/identity/register-company", status_code=201)
 async def identity_register_company(payload: CompanyRegistrationRequest):
     try:
-        return register_company(
+        if settings.AXIS_REQUIRE_VERIFIED_EMAIL:
+            _account_email_base_url()
+        result = register_company(
             settings.AXIS_IDENTITY_DB_PATH,
             payload.company_name,
             payload.email,
             payload.password,
         )
+        if settings.AXIS_REQUIRE_VERIFIED_EMAIL:
+            from app.services.account_tokens import issue_action_token
+
+            token = issue_action_token(
+                settings.AXIS_IDENTITY_DB_PATH, payload.email, "email_verification"
+            )
+            if token:
+                _send_account_action_email(
+                    payload.email.strip().lower(), token, purpose="email_verification"
+                )
+            return {
+                key: value for key, value in result.items() if key != "access_token"
+            } | {"email_verification_required": True}
+        return result
     except IdentityError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
