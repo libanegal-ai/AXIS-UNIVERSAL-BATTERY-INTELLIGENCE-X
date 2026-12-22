@@ -5,6 +5,7 @@ import hmac
 import json
 import tempfile
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile, status
 
@@ -74,7 +75,7 @@ async def list_ai_agents():
 
 @router.post("/telemetry/analyse", dependencies=[Depends(require_api_key)])
 async def analyse_uploaded_telemetry(
-    file: UploadFile = File(...),
+    file: Annotated[UploadFile, File()],
     rated_capacity_ah: float | None = None,
 ):
     """Analyse a bounded user-supplied CSV export; no file is retained."""
