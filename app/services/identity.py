@@ -109,6 +109,7 @@ def _connect(path: str | Path) -> sqlite3.Connection:
         conn.execute("ALTER TABLE sessions ADD COLUMN tenant_id TEXT REFERENCES tenants(id)")
     user_columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
     for column, definition in (
+        ("email_verified", "INTEGER NOT NULL DEFAULT 0"),
         ("mfa_secret", "TEXT"),
         ("mfa_pending_secret", "TEXT"),
         ("mfa_enabled", "INTEGER NOT NULL DEFAULT 0"),
