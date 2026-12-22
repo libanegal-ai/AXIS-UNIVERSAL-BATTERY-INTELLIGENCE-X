@@ -76,6 +76,13 @@ def _connect(path: str | Path) -> sqlite3.Connection:
             email TEXT NOT NULL, role TEXT NOT NULL, expires_at TEXT NOT NULL,
             created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS platform_roles (
+            user_id TEXT NOT NULL REFERENCES users(id),
+            role TEXT NOT NULL CHECK (role IN ('dataset_rights_reviewer','platform_security_admin')),
+            granted_by TEXT NOT NULL,
+            granted_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, role)
+        );
         CREATE TABLE IF NOT EXISTS identity_audit (
             sequence INTEGER PRIMARY KEY AUTOINCREMENT,
             event_id TEXT NOT NULL UNIQUE,
@@ -397,5 +404,19 @@ def list_audit_events(path: str | Path, principal: Principal, limit: int = 100) 
             }
             for row in rows
         ]
+    finally:
+        conn.close()
+
+
+
+def has_platform_role(path: str | Path, user_id: str, role: str) -> bool:
+    if role not in {"dataset_rights_reviewer", "platform_security_admin"}:
+        return False
+    conn = _connect(path)
+    try:
+        return conn.execute(
+            "SELECT 1 FROM platform_roles WHERE user_id=? AND role=?",
+            (user_id, role),
+        ).fetchone() is not None
     finally:
         conn.close()
