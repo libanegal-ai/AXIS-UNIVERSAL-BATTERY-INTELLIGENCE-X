@@ -13,7 +13,11 @@ def authenticate_postgres(database_url: str, token: str | None, *, environment: 
     with identity_transaction(database_url, environment=environment) as connection:
         connection.execute("SELECT set_config('axis.session_token_hash', %s, true)", (digest,))
         session = connection.execute(
-            "SELECT tenant_id, user_id FROM axis.identity_sessions WHERE token_hash=%s AND expires_at > now()",
+            "SELECT s.tenant_id, s.user_id
+            FROM axis.identity_sessions AS s
+            JOIN axis.identity_users AS u ON u.id=s.user_id
+            WHERE s.token_hash=%s AND s.expires_at > now()
+              AND s.auth_version=u.auth_version",
             (digest,),
         ).fetchone()
         if not session:
