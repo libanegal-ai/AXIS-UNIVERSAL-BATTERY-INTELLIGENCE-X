@@ -25,13 +25,14 @@ jobs:
           --health-retries 10
     env:
       AXIS_TEST_POSTGRES_URL: postgresql+psycopg://axis_app:axis_app_pw@localhost:5432/axis_test
+      AXIS_TEST_POSTGRES_IDENTITY_URL: postgresql+psycopg://axis_identity_runtime:axis_identity_runtime_pw@localhost:5432/axis_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - run: python -m pip install -e ".[dev]"
-      - name: Apply tenant RLS migration and provision restricted test role
+      - name: Apply ordered PostgreSQL migrations and provision isolated runtime roles
         env:
           PGPASSWORD: postgres
         run: |
@@ -42,15 +43,24 @@ jobs:
           GRANT CONNECT ON DATABASE axis_test TO axis_app;
           GRANT USAGE ON SCHEMA axis TO axis_app;
           GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA axis TO axis_app;
-          REVOKE ALL ON axis.identity_users, axis.identity_recovery_tokens FROM axis_app;
           GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA axis TO axis_app;
+          SQL
+          psql -h localhost -U postgres -d axis_test -v ON_ERROR_STOP=1 -f db/migrations/postgresql/0003_identity_session_resolution.sql
+          psql -h localhost -U postgres -d axis_test -v ON_ERROR_STOP=1 -f db/migrations/postgresql/0004_dedicated_identity_service_role.sql
+          psql -h localhost -U postgres -d axis_test -v ON_ERROR_STOP=1 -f db/migrations/postgresql/0005_identity_email_token_grants.sql
+          psql -h localhost -U postgres -d axis_test -v ON_ERROR_STOP=1 -f db/migrations/postgresql/0006_identity_membership_service_grants.sql
+          psql -h localhost -U postgres -d axis_test -v ON_ERROR_STOP=1 -f db/migrations/postgresql/0007_platform_roles_governance.sql
+          psql -h localhost -U postgres -d axis_test -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE axis_identity_runtime LOGIN PASSWORD 'axis_identity_runtime_pw' NOSUPERUSER NOBYPASSRLS;
+          GRANT CONNECT ON DATABASE axis_test TO axis_identity_runtime;
+          GRANT axis_identity_service TO axis_identity_runtime;
           INSERT INTO axis.identity_users (id,email,password_hash)
           VALUES
             ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','rls-a@example.invalid','test-hash-a'),
             ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','rls-b@example.invalid','test-hash-b')
           ON CONFLICT (id) DO NOTHING;
           SQL
-      - name: Verify identity tenant isolation with restricted runtime role
+      - name: Verify tenant application RLS boundary
         env:
           PGPASSWORD: axis_app_pw
         run: psql -h localhost -U axis_app -d axis_test -v ON_ERROR_STOP=1 -f tests/sql/identity_rls_smoke.sql
