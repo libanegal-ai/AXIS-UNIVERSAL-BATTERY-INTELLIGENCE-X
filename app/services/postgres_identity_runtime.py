@@ -115,12 +115,15 @@ def register_company_postgres(
 
 def login_postgres(
     database_url: str, email: str, password: str, tenant_id: str,
-    *, environment: str = "development",
+    *, mfa_code: str | None = None, require_verified_email: bool = False,
+    mfa_encryption_key: str | None = None, environment: str = "development",
 ) -> dict:
-    """Authenticate in one explicitly selected tenant.
+    """Authenticate password, optional verified-email gate and MFA atomically.
 
-    MFA-enabled accounts are rejected until PostgreSQL MFA is implemented;
-    this function never silently bypasses a second factor.
+    MFA replay-counter advancement/recovery-code consumption and session
+    creation share one PostgreSQL transaction. Invalid/missing MFA raises and
+    rolls back, so no bearer session is issued. MFA-enabled accounts always
+    fail closed if the encryption key or valid second factor is unavailable.
     """
     normalized_email = _email(email)
     if not tenant_id or not tenant_id.strip():
@@ -142,10 +145,25 @@ def login_postgres(
             or not _verify_password(password, user["password_hash"])
         ):
             raise IdentityError("Invalid email or password")
+        if require_verified_email and user["email_verified_at"] is None:
+            raise IdentityError("Email verification is required before signing in")
+
         if user["mfa_enabled"]:
-            raise IdentityError(
-                "PostgreSQL MFA verification is not yet available; sign-in is blocked"
-            )
+            if not mfa_code:
+                raise IdentityError(
+                    "A valid MFA authenticator or recovery code is required"
+                )
+            from app.services.postgres_mfa import consume_postgres_mfa_code
+
+            if not consume_postgres_mfa_code(
+                connection, str(user["id"]), mfa_code, mfa_encryption_key
+            ):
+                raise IdentityError(
+                    "A valid MFA authenticator or recovery code is required"
+                )
+        elif mfa_code:
+            raise IdentityError("MFA code was supplied for an account without MFA")
+
         membership = connection.execute(
             """
             SELECT m.tenant_id, m.role, t.name
