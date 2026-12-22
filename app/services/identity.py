@@ -67,6 +67,7 @@ def _connect(path: str | Path) -> sqlite3.Connection:
         );
         CREATE TABLE IF NOT EXISTS sessions (
             token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+            tenant_id TEXT REFERENCES tenants(id),
             expires_at TEXT NOT NULL, created_at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS invitations (
@@ -75,6 +76,11 @@ def _connect(path: str | Path) -> sqlite3.Connection:
             created_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL
         );
     """)
+    session_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()
+    }
+    if "tenant_id" not in session_columns:
+        conn.execute("ALTER TABLE sessions ADD COLUMN tenant_id TEXT REFERENCES tenants(id)")
     return conn
 
 
@@ -113,11 +119,12 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _new_session(conn: sqlite3.Connection, user_id: str) -> str:
+def _new_session(conn: sqlite3.Connection, user_id: str, tenant_id: str) -> str:
     token = secrets.token_urlsafe(48)
     conn.execute(
-        "INSERT INTO sessions VALUES (?, ?, ?, ?)",
-        (_token_hash(token), user_id, (_now() + timedelta(hours=SESSION_HOURS)).isoformat(), _now().isoformat()),
+        "INSERT INTO sessions (token_hash,user_id,tenant_id,expires_at,created_at) VALUES (?,?,?,?,?)",
+        (_token_hash(token), user_id, tenant_id,
+         (_now() + timedelta(hours=SESSION_HOURS)).isoformat(), _now().isoformat()),
     )
     return token
 
@@ -138,7 +145,7 @@ def register_company(path: str | Path, company_name: str, email: str, password: 
         conn.execute("INSERT INTO tenants VALUES (?, ?, ?)", (tenant_id, name, now))
         conn.execute("INSERT INTO users VALUES (?, ?, ?, ?, 1)", (user_id, email, encoded, now))
         conn.execute("INSERT INTO memberships VALUES (?, ?, 'owner', ?)", (tenant_id, user_id, now))
-        token = _new_session(conn, user_id)
+        token = _new_session(conn, user_id, tenant_id)
         conn.commit()
         return {"access_token": token, "token_type": "bearer", "expires_in": SESSION_HOURS * 3600,
                 "user_id": user_id, "tenant_id": tenant_id, "company_name": name, "role": "owner"}
@@ -149,7 +156,7 @@ def register_company(path: str | Path, company_name: str, email: str, password: 
         conn.close()
 
 
-def login(path: str | Path, email: str, password: str) -> dict:
+def login(path: str | Path, email: str, password: str, tenant_id: str | None = None) -> dict:
     email = _email(email)
     conn = _connect(path)
     try:
@@ -164,8 +171,13 @@ def login(path: str | Path, email: str, password: str) -> dict:
         ).fetchall()
         if not memberships:
             raise IdentityError("Account has no active company membership")
-        selected = memberships[0]
-        token = _new_session(conn, user["id"])
+        selected = next(
+            (item for item in memberships if tenant_id is None or item["tenant_id"] == tenant_id),
+            None,
+        )
+        if selected is None:
+            raise IdentityError("User is not a member of the requested company")
+        token = _new_session(conn, user["id"], selected["tenant_id"])
         conn.commit()
         return {"access_token": token, "token_type": "bearer", "expires_in": SESSION_HOURS * 3600,
                 "user_id": user["id"], "tenant_id": selected["tenant_id"],
@@ -185,10 +197,10 @@ def authenticate(path: str | Path, token: str | None) -> Principal:
         row = conn.execute(
             """SELECT u.id user_id,u.email,m.tenant_id,t.name company_name,m.role
                FROM sessions s JOIN users u ON u.id=s.user_id
-               JOIN memberships m ON m.user_id=u.id
+               JOIN memberships m ON m.user_id=u.id AND m.tenant_id=s.tenant_id
                JOIN tenants t ON t.id=m.tenant_id
                WHERE s.token_hash=? AND s.expires_at>? AND u.is_active=1
-               ORDER BY m.created_at LIMIT 1""",
+               LIMIT 1""",
             (_token_hash(token), _now().isoformat()),
         ).fetchone()
         if not row:
@@ -254,7 +266,7 @@ def accept_invitation(path: str | Path, invitation_token: str, password: str) ->
         conn.execute("INSERT INTO memberships VALUES (?, ?, ?, ?)",
                      (invitation["tenant_id"], user_id, invitation["role"], now))
         conn.execute("DELETE FROM invitations WHERE token_hash=?", (_token_hash(invitation_token),))
-        token = _new_session(conn, user_id)
+        token = _new_session(conn, user_id, invitation['tenant_id'])
         conn.commit()
         return {"access_token": token, "token_type": "bearer", "expires_in": SESSION_HOURS * 3600,
                 "user_id": user_id, "tenant_id": invitation["tenant_id"], "role": invitation["role"]}
