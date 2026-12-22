@@ -24,6 +24,10 @@ dev = [
     "httpx",
 ]
 
+[tool.setuptools.packages.find]
+include = ["app*"]
+exclude = ["tests*", "db*"]
+
 [tool.ruff]
 line-length = 100
 
