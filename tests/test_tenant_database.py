@@ -5,6 +5,7 @@ import pytest
 from app.services.tenant_database import (
     TenantDatabaseError,
     _validated_tenant_id,
+    tenant_transaction,
 )
 
 
@@ -26,8 +27,7 @@ def test_sqlite_is_not_accepted_as_rls_database():
     class FakeEngine:
         dialect = Dialect()
 
-    from app.services.tenant_database import tenant_transaction
-
-    with pytest.raises(TenantDatabaseError, match="requires PostgreSQL"):
-        with tenant_transaction(FakeEngine(), str(uuid4())):
-            pytest.fail("SQLite must never enter a tenant RLS transaction")
+    with pytest.raises(TenantDatabaseError, match="requires PostgreSQL"), tenant_transaction(
+        FakeEngine(), str(uuid4())
+    ):
+        pytest.fail("SQLite must never enter a tenant RLS transaction")
