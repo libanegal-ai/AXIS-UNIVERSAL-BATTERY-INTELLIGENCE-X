@@ -62,6 +62,7 @@ def test_identity_error_mapping_does_not_expose_database_details():
 
 def test_http_postgres_identity_endpoint_is_disabled_by_default(monkeypatch):
     from fastapi.testclient import TestClient
+
     from app.main import app
 
     monkeypatch.setattr(api.settings, "AXIS_POSTGRES_IDENTITY_API_ENABLED", False)
@@ -78,6 +79,7 @@ def test_http_postgres_identity_endpoint_is_disabled_by_default(monkeypatch):
 
 def test_http_postgres_identity_endpoint_requires_dsn_when_enabled(monkeypatch):
     from fastapi.testclient import TestClient
+
     from app.main import app
 
     monkeypatch.setattr(api.settings, "AXIS_POSTGRES_IDENTITY_API_ENABLED", True)
@@ -96,6 +98,7 @@ def test_http_postgres_identity_endpoint_requires_dsn_when_enabled(monkeypatch):
 
 def test_http_postgres_login_dispatches_to_postgres_with_explicit_tenant(monkeypatch):
     from fastapi.testclient import TestClient
+
     from app.main import app
 
     monkeypatch.setattr(api.settings, "AXIS_POSTGRES_IDENTITY_API_ENABLED", True)
