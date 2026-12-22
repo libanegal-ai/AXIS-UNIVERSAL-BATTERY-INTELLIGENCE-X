@@ -1,4 +1,4 @@
-# PostgreSQL Identity Live Security Validation — v2.28
+# PostgreSQL Identity Live Security Validation — v2.27
 
 ## Purpose
 
