@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 
+from app.services.admin_trust import AdminTrustError, assert_approval_active
 from app.services.dataset_licensing import (
     DatasetRightsReview,
     assert_commercial_use_allowed,
@@ -43,6 +44,7 @@ def load_mapped_csv(
     current_sign: float = 1.0,
     rights_review: DatasetRightsReview | None = None,
     rights_signing_key: bytes | None = None,
+    rights_registry_db_path: str | Path | None = None,
     max_file_bytes: int = 50 * 1024 * 1024,
     max_samples: int = 500_000,
 ) -> AdaptedDataset:
@@ -69,6 +71,18 @@ def load_mapped_csv(
     if path.stat().st_size > max_file_bytes:
         raise ValueError("CSV exceeds the configured maximum file size")
     assert_commercial_use_allowed(path, rights_review, rights_signing_key)
+    if rights_registry_db_path is None:
+        from app.services.dataset_licensing import CommercialUseDenied
+        raise CommercialUseDenied("Trusted approval registry is required; commercial use denied")
+    try:
+        assert_approval_active(
+            rights_registry_db_path,
+            rights_signing_key,
+            rights_review.approval_signature,
+        )
+    except AdminTrustError as exc:
+        from app.services.dataset_licensing import CommercialUseDenied
+        raise CommercialUseDenied(str(exc)) from exc
     if current_sign not in (-1.0, 1.0):
         raise ValueError("current_sign must be +1.0 or -1.0")
     scale_map = dict(scales or {})
