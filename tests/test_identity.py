@@ -95,3 +95,22 @@ def test_duplicate_email_and_short_password_rejected(tmp_path):
         register(db, "Second Fleet Ltd", "OWNER@example.com")
     with pytest.raises(IdentityError, match="12 and 256"):
         register_company(db, "Third Fleet Ltd", "third@example.com", "short")
+
+
+def test_multi_company_user_must_select_tenant_and_sessions_are_scoped(tmp_path):
+    db = tmp_path / "identity.sqlite3"
+    first = register(db, "Alpha Fleet Ltd", "shared@example.com")
+    first_principal = authenticate(db, first["access_token"])
+    second_owner = register(db, "Beta Fleet Ltd", "beta@example.com")
+    second_principal = authenticate(db, second_owner["access_token"])
+    invite = invite_member(db, second_principal, "shared@example.com", "analyst")
+    joined = accept_invitation(db, invite, PASSWORD)
+    second_session_principal = authenticate(db, joined["access_token"])
+    assert second_session_principal.tenant_id == second_principal.tenant_id
+    assert first_principal.tenant_id != second_session_principal.tenant_id
+    with pytest.raises(IdentityError, match="tenant_id is required"):
+        login(db, "shared@example.com", PASSWORD)
+    selected = login(db, "shared@example.com", PASSWORD, second_principal.tenant_id)
+    assert authenticate(db, selected["access_token"]).tenant_id == second_principal.tenant_id
+    with pytest.raises(IdentityError, match="not a member"):
+        login(db, "shared@example.com", PASSWORD, "not-a-member-tenant")
