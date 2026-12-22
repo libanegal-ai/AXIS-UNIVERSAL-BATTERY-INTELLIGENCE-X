@@ -138,3 +138,23 @@ def test_email_provider_error_does_not_change_public_request_response(
     )
     assert known.status_code == unknown.status_code == 202
     assert known.json() == unknown.json()
+
+
+def test_account_action_pages_render_with_strict_security_headers():
+    verify = client.get("/verify-email", params={"token": "x" * 32})
+    reset = client.get("/reset-password", params={"token": "y" * 32})
+    assert verify.status_code == reset.status_code == 200
+    assert "email-verification/confirm" in verify.text
+    assert "password-reset/confirm" in reset.text
+    assert "history.replaceState" in verify.text
+    assert "history.replaceState" in reset.text
+    for response in (verify, reset):
+        assert response.headers["cache-control"] == "no-store, max-age=0"
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+        assert "connect-src 'self'" in response.headers["content-security-policy"]
+
+
+def test_account_action_pages_reject_missing_or_invalid_token():
+    assert client.get("/verify-email").status_code == 422
+    assert client.get("/reset-password", params={"token": "short"}).status_code == 422
