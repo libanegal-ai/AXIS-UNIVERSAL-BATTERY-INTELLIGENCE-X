@@ -63,9 +63,9 @@ def test_csv_loader_reads_pack_and_cell_channels(tmp_path):
 
     path = tmp_path / "telemetry.csv"
     path.write_text(
-        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c,cell_voltage_1_v,cell_voltage_2_v\\n"
-        "0,360,10,24,3.60,3.61\\n"
-        "1,359,11,25,3.59,3.60\\n",
+        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c,cell_voltage_1_v,cell_voltage_2_v\n"
+        "0,360,10,24,3.60,3.61\n"
+        "1,359,11,25,3.59,3.60\n",
         encoding="utf-8",
     )
     rows = load_telemetry_csv(path)
@@ -77,7 +77,7 @@ def test_csv_loader_rejects_missing_required_columns(tmp_path):
     from app.services.vehicle_validation import load_telemetry_csv
 
     path = tmp_path / "bad.csv"
-    path.write_text("timestamp_s,pack_voltage_v\\n0,360\\n1,359\\n", encoding="utf-8")
+    path.write_text("timestamp_s,pack_voltage_v\n0,360\n1,359\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Missing required columns"):
         load_telemetry_csv(path)
 
@@ -87,9 +87,9 @@ def test_csv_loader_rejects_non_finite_measurements(tmp_path):
 
     path = tmp_path / "nan.csv"
     path.write_text(
-        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c\\n"
-        "0,360,10,24\\n"
-        "1,nan,10,24\\n",
+        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c\n"
+        "0,360,10,24\n"
+        "1,nan,10,24\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="must be finite"):
@@ -130,3 +130,85 @@ def test_report_json_is_valid_and_contains_assumptions():
     payload = json.loads(report_to_json(report))
     assert payload["sample_count"] == 2
     assert "assumptions" in payload
+
+
+def test_zero_crossing_separates_charge_and_discharge_capacity():
+    report = analyse_telemetry([sample(0, current=10), sample(360, current=-10)])
+    assert report.discharge_capacity_ah == pytest.approx(0.25)
+    assert report.charge_capacity_ah == pytest.approx(0.25)
+
+
+def test_zero_crossing_separates_charge_and_discharge_energy():
+    report = analyse_telemetry([
+        sample(0, current=10, voltage=360),
+        sample(360, current=-10, voltage=360),
+    ])
+    assert report.discharge_energy_wh == pytest.approx(90.0)
+    assert report.charge_energy_wh == pytest.approx(90.0)
+
+
+@pytest.mark.parametrize("cells", [(float("nan"), 3.6), (float("inf"), 3.6)])
+def test_analysis_rejects_non_finite_cell_voltages(cells):
+    with pytest.raises(ValueError, match="non-finite cell voltage"):
+        analyse_telemetry([sample(0, cells=cells), sample(1, cells=cells)])
+
+
+def test_analysis_rejects_non_positive_cell_voltages():
+    with pytest.raises(ValueError, match="non-positive cell voltage"):
+        analyse_telemetry([
+            sample(0, cells=(3.6, 0.0)),
+            sample(1, cells=(3.6, 0.0)),
+        ])
+
+
+def test_csv_loader_rejects_duplicate_headers(tmp_path):
+    from app.services.vehicle_validation import load_telemetry_csv
+
+    path = tmp_path / "duplicate.csv"
+    path.write_text(
+        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c,pack_voltage_v\n"
+        "0,360,10,24,360\n1,359,10,24,359\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="duplicate column names"):
+        load_telemetry_csv(path)
+
+
+def test_csv_loader_rejects_malformed_cell_channel_name(tmp_path):
+    from app.services.vehicle_validation import load_telemetry_csv
+
+    path = tmp_path / "bad_cell_header.csv"
+    path.write_text(
+        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c,cell_voltage_bad_v\n"
+        "0,360,10,24,3.6\n1,359,10,24,3.6\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Invalid cell-voltage column names"):
+        load_telemetry_csv(path)
+
+
+
+def test_csv_loader_enforces_file_size_limit(tmp_path):
+    from app.services.vehicle_validation import load_telemetry_csv
+
+    path = tmp_path / "large.csv"
+    path.write_text(
+        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c\n"
+        "0,360,10,24\n1,359,10,24\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="maximum file size"):
+        load_telemetry_csv(path, max_file_bytes=5)
+
+
+def test_csv_loader_enforces_sample_count_limit(tmp_path):
+    from app.services.vehicle_validation import load_telemetry_csv
+
+    path = tmp_path / "many.csv"
+    path.write_text(
+        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c\n"
+        "0,360,10,24\n1,359,10,24\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="maximum sample count"):
+        load_telemetry_csv(path, max_samples=1)
