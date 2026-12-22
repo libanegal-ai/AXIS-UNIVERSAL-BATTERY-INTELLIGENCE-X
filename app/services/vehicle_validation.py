@@ -1,0 +1,185 @@
+"""Evidence-led analysis of exported battery telemetry.
+
+This module analyses user-supplied CSV exports. It does not connect to vehicles,
+interpret proprietary DTCs, certify battery safety, or replace an OEM BMS.
+Current sign convention: positive current means discharge; negative means charge.
+"""
+from __future__ import annotations
+
+import csv
+import json
+import math
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Iterable
+
+
+@dataclass(frozen=True)
+class TelemetrySample:
+    timestamp_s: float
+    pack_voltage_v: float
+    pack_current_a: float
+    pack_temperature_c: float
+    cell_voltages_v: tuple[float, ...] = ()
+
+
+@dataclass(frozen=True)
+class ValidationReport:
+    sample_count: int
+    duration_s: float
+    data_quality: str
+    warnings: tuple[str, ...]
+    min_pack_voltage_v: float
+    max_pack_voltage_v: float
+    min_temperature_c: float
+    max_temperature_c: float
+    min_cell_voltage_v: float | None
+    max_cell_voltage_v: float | None
+    max_cell_spread_v: float | None
+    discharge_capacity_ah: float
+    charge_capacity_ah: float
+    discharge_energy_wh: float
+    charge_energy_wh: float
+    soh_percent: float | None
+    soh_status: str
+    assumptions: tuple[str, ...]
+
+
+REQUIRED_COLUMNS = {
+    "timestamp_s", "pack_voltage_v", "pack_current_a", "pack_temperature_c"
+}
+
+
+def _finite_number(value: str, field: str, row_number: int) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Row {row_number}: {field} must be numeric") from exc
+    if not math.isfinite(number):
+        raise ValueError(f"Row {row_number}: {field} must be finite")
+    return number
+
+
+def load_telemetry_csv(source: str | Path) -> list[TelemetrySample]:
+    """Load a CSV with required pack columns and optional cell_voltage_N_v columns."""
+    with open(source, newline="", encoding="utf-8-sig") as handle:
+        reader = csv.DictReader(handle)
+        columns = set(reader.fieldnames or [])
+        missing = REQUIRED_COLUMNS - columns
+        if missing:
+            raise ValueError("Missing required columns: " + ", ".join(sorted(missing)))
+        cell_columns = sorted(
+            (name for name in columns if name.startswith("cell_voltage_") and name.endswith("_v")),
+            key=lambda name: int(name.removeprefix("cell_voltage_").removesuffix("_v"))
+            if name.removeprefix("cell_voltage_").removesuffix("_v").isdigit() else 10**9,
+        )
+        samples: list[TelemetrySample] = []
+        for row_number, row in enumerate(reader, start=2):
+            cells = tuple(_finite_number(row[name], name, row_number) for name in cell_columns
+                          if row.get(name, "").strip())
+            sample = TelemetrySample(
+                timestamp_s=_finite_number(row["timestamp_s"], "timestamp_s", row_number),
+                pack_voltage_v=_finite_number(row["pack_voltage_v"], "pack_voltage_v", row_number),
+                pack_current_a=_finite_number(row["pack_current_a"], "pack_current_a", row_number),
+                pack_temperature_c=_finite_number(row["pack_temperature_c"], "pack_temperature_c", row_number),
+                cell_voltages_v=cells,
+            )
+            if sample.pack_voltage_v <= 0:
+                raise ValueError(f"Row {row_number}: pack_voltage_v must be > 0")
+            if any(v <= 0 for v in cells):
+                raise ValueError(f"Row {row_number}: cell voltages must be > 0")
+            samples.append(sample)
+    if len(samples) < 2:
+        raise ValueError("At least two telemetry samples are required")
+    return samples
+
+
+def analyse_telemetry(
+    samples: Iterable[TelemetrySample],
+    rated_capacity_ah: float | None = None,
+) -> ValidationReport:
+    rows = list(samples)
+    if len(rows) < 2:
+        raise ValueError("At least two telemetry samples are required")
+    if rated_capacity_ah is not None and (
+        not math.isfinite(rated_capacity_ah) or rated_capacity_ah <= 0
+    ):
+        raise ValueError("rated_capacity_ah must be a finite positive number")
+
+    warnings: list[str] = []
+    for index, sample in enumerate(rows):
+        values = (sample.timestamp_s, sample.pack_voltage_v,
+                  sample.pack_current_a, sample.pack_temperature_c)
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError(f"Sample {index} contains a non-finite value")
+        if sample.pack_voltage_v <= 0:
+            raise ValueError(f"Sample {index} has non-positive pack voltage")
+        if index and sample.timestamp_s <= rows[index - 1].timestamp_s:
+            raise ValueError("Timestamps must be strictly increasing")
+        if index and sample.timestamp_s - rows[index - 1].timestamp_s > 10:
+            warnings.append(f"Telemetry gap greater than 10 seconds before sample {index}")
+
+    durations = [rows[i + 1].timestamp_s - rows[i].timestamp_s for i in range(len(rows) - 1)]
+    discharge_ah = charge_ah = discharge_wh = charge_wh = 0.0
+    for i, dt in enumerate(durations):
+        a, b = rows[i], rows[i + 1]
+        mean_current = (a.pack_current_a + b.pack_current_a) / 2
+        mean_power = (a.pack_voltage_v * a.pack_current_a +
+                      b.pack_voltage_v * b.pack_current_a) / 2
+        if mean_current > 0:
+            discharge_ah += mean_current * dt / 3600
+        elif mean_current < 0:
+            charge_ah += -mean_current * dt / 3600
+        if mean_power > 0:
+            discharge_wh += mean_power * dt / 3600
+        elif mean_power < 0:
+            charge_wh += -mean_power * dt / 3600
+
+    cell_values = [v for row in rows for v in row.cell_voltages_v]
+    if cell_values and any(len(row.cell_voltages_v) != len(rows[0].cell_voltages_v) for row in rows):
+        warnings.append("Cell-voltage channel count changes between samples")
+    min_cell = min(cell_values) if cell_values else None
+    max_cell = max(cell_values) if cell_values else None
+    max_spread = max(
+        max(row.cell_voltages_v) - min(row.cell_voltages_v)
+        for row in rows if row.cell_voltages_v
+    ) if any(row.cell_voltages_v for row in rows) else None
+
+    soh = (discharge_ah / rated_capacity_ah * 100) if rated_capacity_ah else None
+    if soh is not None and soh > 120:
+        warnings.append("Calculated capacity ratio exceeds 120%; verify rated capacity, test protocol and current calibration")
+    if soh is not None and soh < 0:
+        warnings.append("Calculated capacity ratio is negative; inspect current sign convention")
+    if not cell_values:
+        warnings.append("No cell-level voltage channels supplied; cell imbalance was not assessed")
+    quality = "REVIEW_REQUIRED" if warnings else "STRUCTURALLY_VALID"
+    return ValidationReport(
+        sample_count=len(rows),
+        duration_s=rows[-1].timestamp_s - rows[0].timestamp_s,
+        data_quality=quality,
+        warnings=tuple(dict.fromkeys(warnings)),
+        min_pack_voltage_v=min(row.pack_voltage_v for row in rows),
+        max_pack_voltage_v=max(row.pack_voltage_v for row in rows),
+        min_temperature_c=min(row.pack_temperature_c for row in rows),
+        max_temperature_c=max(row.pack_temperature_c for row in rows),
+        min_cell_voltage_v=min_cell,
+        max_cell_voltage_v=max_cell,
+        max_cell_spread_v=max_spread,
+        discharge_capacity_ah=discharge_ah,
+        charge_capacity_ah=charge_ah,
+        discharge_energy_wh=discharge_wh,
+        charge_energy_wh=charge_wh,
+        soh_percent=soh,
+        soh_status="ESTIMATED_FROM_THIS_EXPORT" if soh is not None else "NOT_ASSESSED",
+        assumptions=(
+            "Positive current is treated as discharge; negative current as charge.",
+            "Capacity is integrated from sampled current using trapezoidal integration.",
+            "SOH is a capacity ratio only when a rated capacity is supplied.",
+            "This export analysis is not an OEM diagnostic, laboratory capacity test, or safety certification.",
+        ),
+    )
+
+
+def report_to_json(report: ValidationReport) -> str:
+    return json.dumps(asdict(report), indent=2, allow_nan=False)
