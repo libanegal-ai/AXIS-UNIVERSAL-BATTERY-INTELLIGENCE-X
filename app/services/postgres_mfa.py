@@ -60,10 +60,18 @@ def confirm_postgres_mfa(database_url: str, principal: Principal, code: str, enc
             secret = _decrypt(row["mfa_pending_secret_ciphertext"], encryption_key)
         except (InvalidTag, ValueError, TypeError) as exc:
             raise IdentityError("Pending MFA secret cannot be decrypted") from exc
-        if len(code) != 6 or not code.isdigit() or not any(
-            hmac.compare_digest(_totp(secret, int(time.time()) + shift * 30), code)
-            for shift in (-1, 0, 1)
-        ):
+        current_counter = int(time.time() // 30)
+        matched_counter = next(
+            (
+                counter
+                for counter in (current_counter - 1, current_counter, current_counter + 1)
+                if len(code) == 6
+                and code.isdigit()
+                and hmac.compare_digest(_totp(secret, counter * 30), code)
+            ),
+            None,
+        )
+        if matched_counter is None:
             raise IdentityError("Authenticator code is invalid")
         recovery_codes = [secrets.token_hex(5).upper() for _ in range(10)]
         recovery_hashes = [hashlib.sha256(item.encode()).hexdigest() for item in recovery_codes]
@@ -72,10 +80,11 @@ def confirm_postgres_mfa(database_url: str, principal: Principal, code: str, enc
             UPDATE axis.identity_users
             SET mfa_secret_ciphertext=%s, mfa_pending_secret_ciphertext=NULL,
                 mfa_enabled=TRUE, mfa_recovery_hashes=%s::jsonb,
-                mfa_last_counter=-1, updated_at=now()
+                mfa_last_counter=%s, updated_at=now()
             WHERE id=%s
             """,
-            (_encrypt(secret, encryption_key), json.dumps(recovery_hashes), principal.user_id),
+            (_encrypt(secret, encryption_key), json.dumps(recovery_hashes),
+             matched_counter, principal.user_id),
         )
         if cursor.rowcount != 1:
             raise IdentityError("MFA enrollment could not be completed")
