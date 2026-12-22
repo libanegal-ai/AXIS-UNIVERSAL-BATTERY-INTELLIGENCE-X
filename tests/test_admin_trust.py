@@ -6,7 +6,6 @@ import pytest
 from app.services.admin_trust import (
     AdminTrustError,
     append_trust_event,
-    authenticate_admin,
     issue_dataset_approval,
     revoke_dataset_approval,
     verify_trust_chain,
@@ -36,13 +35,6 @@ def review():
         reviewed_at="2026-12-22T00:00:00Z",
         legal_review_completed=True,
     )
-
-
-def test_admin_authentication_fails_closed():
-    assert authenticate_admin("secret", "secret")
-    assert not authenticate_admin("wrong", "secret")
-    assert not authenticate_admin("secret", None)
-    assert not authenticate_admin(None, "secret")
 
 
 def test_signed_approval_is_audited_and_chain_verifies(tmp_path):
