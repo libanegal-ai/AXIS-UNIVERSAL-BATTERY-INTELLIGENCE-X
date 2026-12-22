@@ -1,6 +1,6 @@
 # AXIS account action tokens
 
-**Status: token service and pilot API endpoints implemented; email provider configuration and frontend pages remain deployment/integration tasks.**
+**Status: token service, pilot API endpoints, and minimal first-party verification/reset pages implemented. Production email operations and release controls remain outstanding.**
 
 ## Included
 
@@ -20,7 +20,7 @@
 - `POST /api/v1/identity/password-reset/request`
 - `POST /api/v1/identity/password-reset/confirm`
 
-Request endpoints return the same generic 202 response for known and unknown eligible addresses. Account-action request and consumption routes use the shared Redis rate limiter; in production, missing/unavailable Redis protection fails closed. Public email links use only the configured `AXIS_PUBLIC_APP_URL`, which must be an HTTPS origin. The links target frontend routes `/verify-email` and `/reset-password`; those frontend pages are not part of this API change.
+Request endpoints return the same generic 202 response for known and unknown eligible addresses. Account-action request and consumption routes use the shared Redis rate limiter; in production, missing/unavailable Redis protection fails closed. Public email links use only the configured `AXIS_PUBLIC_APP_URL`, which must be an HTTPS origin. The links target first-party routes `/verify-email` and `/reset-password`. These pages submit tokens to the corresponding JSON confirmation endpoints, remove the token from the visible browser URL after page load, use no third-party assets, and send no-referrer/no-store responses with a restrictive Content Security Policy.
 
 SMTP submission failures are deliberately not exposed in the public response or logged with account/token data. Operational delivery monitoring and retry queues are not included yet. A 202 response means the request was accepted for processing, not that a message was delivered.
 
@@ -29,10 +29,10 @@ SMTP submission failures are deliberately not exposed in the public response or 
 - Raw tokens must be delivered only over the configured TLS email transport and must never be logged, stored in analytics, or returned from public HTTP endpoints.
 - Public request endpoints must return the same response for known and unknown email addresses.
 - Apply shared account-and-network rate limits to both request endpoints. Production must fail closed if the configured Redis protection is unavailable.
-- Completion endpoints must accept tokens only over HTTPS, avoid reflecting tokens into third-party resources, and never expose whether an account exists.
+- Completion endpoints must be used over HTTPS, avoid reflecting tokens into third-party resources, and never expose whether an account exists. The first-party pages apply a nonce-based script policy, `connect-src 'self'`, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`.
 - A reset link should use a configured, trusted application origin; do not construct links from the inbound Host header.
 - The `email_verified` flag is currently informational. Login and registration enforcement are intentionally not changed in this token-foundation PR.
 
 ## Explicit limitations
 
-This change does not yet expose FastAPI routes, send verification or reset messages, enforce verified-email login, add a trusted public application URL, implement bounce/suppression handling, or migrate identity runtime from SQLite to PostgreSQL. It is not a production-ready account recovery system by itself. The production-readiness gate must remain blocked until the complete API workflow and independent security/privacy review are implemented and evidenced.
+This change does not enforce verified-email login, implement bounce/suppression handling or delivery retries, or migrate identity runtime from SQLite to PostgreSQL. It is not a production-ready account recovery system by itself. The production-readiness gate must remain blocked until the complete API workflow and independent security/privacy review are implemented and evidenced.
