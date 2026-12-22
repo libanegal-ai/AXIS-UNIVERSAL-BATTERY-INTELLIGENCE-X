@@ -17,7 +17,7 @@ Its mission is to make electric mobility data more accessible, trusted, interope
 
 ## Commercial readiness status
 
-**Current status: engineering prototype — not approved for general commercial production launch.** The repository contains selected working components; the 30 engines, 16 agents, 12 product surfaces and wider ecosystem described below are planned architecture, not implemented product claims. See [Commercial Readiness Gate](docs/COMMERCIAL_READINESS_GATE.md) for evidence, release blockers and pilot criteria.
+**Current status: engineering prototype — not approved for general commercial production launch.** The repository contains selected working components; the 30 engines, 16 agents, 12 product surfaces and wider ecosystem described below are planned architecture, not implemented product claims. See [Commercial Readiness Gate](docs/COMMERCIAL_READINESS_GATE.md) for evidence, release blockers and pilot criteria. The consolidated engineering, identity, battery-validation and AXIS Skills release checklist is in [AXIS Release Gate — 23 December 2026](docs/AXIS_RELEASE_GATE_2026-12-23.md).
 
 ## Engineering pilot API
 
