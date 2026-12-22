@@ -12,6 +12,10 @@ import pytest
 
 from app.services.identity import IdentityError
 from app.services.mfa import _totp
+from app.services.postgres_account_tokens import (
+    issue_postgres_password_reset,
+    reset_postgres_password,
+)
 from app.services.postgres_identity import identity_transaction
 from app.services.postgres_identity_auth import (
     authenticate_postgres,
@@ -19,15 +23,11 @@ from app.services.postgres_identity_auth import (
     revoke_all_postgres_sessions,
     revoke_postgres_session,
 )
+from app.services.postgres_identity_runtime import login_postgres, register_company_postgres
 from app.services.postgres_memberships import (
     accept_postgres_invitation,
     create_postgres_invitation,
 )
-from app.services.postgres_account_tokens import (
-    issue_postgres_password_reset,
-    reset_postgres_password,
-)
-from app.services.postgres_identity_runtime import login_postgres, register_company_postgres
 from app.services.postgres_mfa import begin_postgres_mfa, confirm_postgres_mfa
 
 IDENTITY_URL = os.getenv("AXIS_TEST_POSTGRES_IDENTITY_URL")
