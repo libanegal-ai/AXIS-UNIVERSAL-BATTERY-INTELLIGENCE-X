@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -64,14 +65,24 @@ def load_telemetry_csv(source: str | Path) -> list[TelemetrySample]:
     """Load a CSV with required pack columns and optional cell_voltage_N_v columns."""
     with open(source, newline="", encoding="utf-8-sig") as handle:
         reader = csv.DictReader(handle)
-        columns = set(reader.fieldnames or [])
+        headers = reader.fieldnames or []
+        if len(headers) != len(set(headers)):
+            raise ValueError("CSV contains duplicate column names")
+        columns = set(headers)
         missing = REQUIRED_COLUMNS - columns
         if missing:
             raise ValueError("Missing required columns: " + ", ".join(sorted(missing)))
+        malformed_cell_columns = [
+            name for name in columns
+            if name.startswith("cell_voltage_") and not re.fullmatch(r"cell_voltage_\\d+_v", name)
+        ]
+        if malformed_cell_columns:
+            raise ValueError(
+                "Invalid cell-voltage column names: " + ", ".join(sorted(malformed_cell_columns))
+            )
         cell_columns = sorted(
-            (name for name in columns if name.startswith("cell_voltage_") and name.endswith("_v")),
-            key=lambda name: int(name.removeprefix("cell_voltage_").removesuffix("_v"))
-            if name.removeprefix("cell_voltage_").removesuffix("_v").isdigit() else 10**9,
+            (name for name in columns if re.fullmatch(r"cell_voltage_\\d+_v", name)),
+            key=lambda name: int(name.removeprefix("cell_voltage_").removesuffix("_v")),
         )
         samples: list[TelemetrySample] = []
         for row_number, row in enumerate(reader, start=2):
@@ -114,6 +125,10 @@ def analyse_telemetry(
             raise ValueError(f"Sample {index} contains a non-finite value")
         if sample.pack_voltage_v <= 0:
             raise ValueError(f"Sample {index} has non-positive pack voltage")
+        if any(not math.isfinite(cell) for cell in sample.cell_voltages_v):
+            raise ValueError(f"Sample {index} contains a non-finite cell voltage")
+        if any(cell <= 0 for cell in sample.cell_voltages_v):
+            raise ValueError(f"Sample {index} contains a non-positive cell voltage")
         if index and sample.timestamp_s <= rows[index - 1].timestamp_s:
             raise ValueError("Timestamps must be strictly increasing")
         if index and sample.timestamp_s - rows[index - 1].timestamp_s > 10:
