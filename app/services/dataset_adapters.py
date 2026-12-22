@@ -10,6 +10,7 @@ from pathlib import Path
 
 from app.services.admin_trust import AdminTrustError, assert_approval_active
 from app.services.dataset_licensing import (
+    CommercialUseDenied,
     DatasetRightsReview,
     assert_commercial_use_allowed,
 )
@@ -72,7 +73,6 @@ def load_mapped_csv(
         raise ValueError("CSV exceeds the configured maximum file size")
     assert_commercial_use_allowed(path, rights_review, rights_signing_key)
     if rights_registry_db_path is None:
-        from app.services.dataset_licensing import CommercialUseDenied
         raise CommercialUseDenied("Trusted approval registry is required; commercial use denied")
     try:
         assert_approval_active(
@@ -81,7 +81,6 @@ def load_mapped_csv(
             rights_review.approval_signature,
         )
     except AdminTrustError as exc:
-        from app.services.dataset_licensing import CommercialUseDenied
         raise CommercialUseDenied(str(exc)) from exc
     if current_sign not in (-1.0, 1.0):
         raise ValueError("current_sign must be +1.0 or -1.0")
