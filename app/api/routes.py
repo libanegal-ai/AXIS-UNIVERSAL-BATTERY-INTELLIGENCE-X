@@ -454,7 +454,10 @@ def _identity_principal(authorization: str | None):
     if scheme.lower() != "bearer" or not token:
         raise HTTPException(status_code=401, detail="Bearer session required")
     try:
-        return authenticate_user(settings.AXIS_IDENTITY_DB_PATH, token)
+        return authenticate_user(
+            settings.AXIS_IDENTITY_DB_PATH, token,
+            require_verified_email=settings.AXIS_REQUIRE_VERIFIED_EMAIL,
+        )
     except IdentityError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
 
@@ -478,7 +481,8 @@ async def identity_login(payload: LoginRequest, request: Request):
     try:
         return login_user(
             settings.AXIS_IDENTITY_DB_PATH, payload.email, payload.password,
-            payload.tenant_id, payload.mfa_code
+            payload.tenant_id, payload.mfa_code,
+            require_verified_email=settings.AXIS_REQUIRE_VERIFIED_EMAIL,
         )
     except IdentityError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
