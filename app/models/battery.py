@@ -1,7 +1,5 @@
-
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
-from typing import Optional
 
 from pydantic import BaseModel, Field
 
@@ -24,13 +22,13 @@ class Battery(BaseModel):
         description="Unique AXIS battery identifier"
     )
     manufacturer: str
-    model: Optional[str] = None
+    model: str | None = None
     chemistry: BatteryChemistry
-    nominal_voltage: Optional[float] = None
-    capacity_ah: Optional[float] = None
-    application: Optional[str] = None
-    manufacture_date: Optional[datetime] = None
+    nominal_voltage: float | None = None
+    capacity_ah: float | None = None
+    application: str | None = None
+    manufacture_date: datetime | None = None
     created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc)
+        default_factory=lambda: datetime.now(UTC)
     )
     metadata: dict = Field(default_factory=dict)
