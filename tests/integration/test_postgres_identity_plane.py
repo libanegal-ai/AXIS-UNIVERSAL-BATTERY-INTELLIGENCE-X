@@ -24,19 +24,21 @@ pytestmark = pytest.mark.skipif(
 
 def _register(label: str) -> dict:
     unique = uuid4().hex
-    return register_company_postgres(
+    email = f"axis-{label}-{unique}@example.invalid"
+    account = register_company_postgres(
         IDENTITY_URL,
         f"AXIS CI {label} {unique[:8]}",
-        f"axis-{label}-{unique}@example.invalid",
+        email,
         "CI-Only-Strong-Password-2026!",
     )
+    return {**account, "email": email}
 
 
 def test_identity_runtime_registers_logs_in_and_resolves_digest_only_session():
     account = _register("auth")
     login = login_postgres(
         IDENTITY_URL,
-        f"axis-auth-{account['tenant_id']}@example.invalid",
+        account["email"],
         "CI-Only-Strong-Password-2026!",
         account["tenant_id"],
     )
@@ -66,7 +68,7 @@ def test_wrong_tenant_membership_is_hidden_and_cross_tenant_insert_is_blocked():
     with pytest.raises(IdentityError, match="not a member"):
         login_postgres(
             IDENTITY_URL,
-            f"axis-tenant-a-{tenant_a['tenant_id']}@example.invalid",
+            tenant_a["email"],
             "CI-Only-Strong-Password-2026!",
             tenant_b["tenant_id"],
         )
@@ -80,13 +82,15 @@ def test_wrong_tenant_membership_is_hidden_and_cross_tenant_insert_is_blocked():
         ).fetchone()["count"]
         assert visible == 0
 
-        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        with identity_transaction(
+            IDENTITY_URL, tenant_id=tenant_b["tenant_id"]
+        ) as connection:
             connection.execute(
                 """INSERT INTO axis.identity_memberships
                    (tenant_id, user_id, role) VALUES (%s, %s, 'viewer')""",
                 (tenant_a["tenant_id"], tenant_a["user_id"]),
             )
-
 
 def test_identity_runtime_role_is_non_superuser_and_nobypassrls():
     with psycopg.connect(IDENTITY_URL) as connection:
