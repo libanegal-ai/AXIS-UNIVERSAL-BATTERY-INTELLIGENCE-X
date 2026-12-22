@@ -22,8 +22,8 @@ from app.services.dataset_licensing import DatasetRightsReview, RightsStatus
 from app.services.identity import (
     IdentityError,
     accept_invitation,
-    invite_member,
     has_platform_role,
+    invite_member,
     list_audit_events,
     list_members,
     register_company,
