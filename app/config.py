@@ -10,9 +10,7 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = "sqlite:///./axis.db"
 
-    AXIS_ADMIN_API_TOKEN: str | None = None
     AXIS_RIGHTS_SIGNING_KEY: str | None = None
-    AXIS_ADMIN_ACTOR_ID: str | None = None
     AXIS_ADMIN_DB_PATH: str = "./axis_admin_trust.sqlite3"
     AXIS_IDENTITY_DB_PATH: str = "./axis_identity.sqlite3"
 
