@@ -1,4 +1,4 @@
-""""First PostgreSQL-backed identity service primitives.
+"""First PostgreSQL-backed identity service primitives.
 
 Not wired into FastAPI routes yet. Login requires an explicit tenant ID because
 memberships are protected by forced RLS. MFA-enabled accounts fail closed until
