@@ -22,11 +22,14 @@ The latest validated identity work covers:
   through global `auth_version`.
 - Invitation single-winner concurrency and session lifecycle tests.
 - FastAPI endpoint dispatch tests and live HTTP-to-PostgreSQL lifecycle
-  coverage (subject to the latest CI result on the release candidate branch).
+  coverage. On release-candidate commit `67ab9a85ab31ff3e4ac4b1eb6eed87fc84369cd0`, disposable PostgreSQL 16 CI completed successfully: **201 passed, 5 skipped, 1 warning**; Ruff reported `All checks passed!`.
 
-These are bounded engineering results. They do not establish production
-security assurance, regulatory compliance, certified battery measurements or
-commercial readiness.
+These are bounded engineering results from synthetic/disposable CI. The test
+run also emitted one pytest warning (Starlette/httpx deprecation) and a
+PostgreSQL role-membership warning during role provisioning; CI completed
+successfully, but these warnings should be reviewed before a production pilot.
+They do not establish production security assurance, regulatory compliance,
+certified battery measurements or commercial readiness.
 
 ## 2. Work not represented as implemented
 
