@@ -35,6 +35,17 @@ def test_email_verification_token_is_hashed_and_single_use(tmp_path):
         conn.close()
 
     assert verify_email(db, token) is True
+    conn = sqlite3.connect(db)
+    try:
+        actions = [
+            row[0]
+            for row in conn.execute(
+                "SELECT action FROM identity_audit WHERE action='account.email_verified'"
+            ).fetchall()
+        ]
+        assert len(actions) == 1
+    finally:
+        conn.close()
     assert verify_email(db, token) is False
     assert issue_action_token(db, "owner@example.com", "email_verification") is None
 
