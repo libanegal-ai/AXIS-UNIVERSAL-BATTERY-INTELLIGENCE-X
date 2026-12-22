@@ -39,6 +39,8 @@ the DSN is absent, they fail closed with 503. There is no SQLite fallback.
 - POST `/email-verification/request` and `/confirm`
 - POST `/password-reset/request` and `/confirm`
 - POST `/mfa/enrol` and `/confirm`
+- GET `/sessions` (non-secret metadata for the authenticated user's sessions in the active tenant)
+- POST `/sessions/revoke-current` (revoke the caller's current session)
 - POST `/sessions/revoke-all`
 
 The endpoint list describes the pilot router, not complete parity with the
