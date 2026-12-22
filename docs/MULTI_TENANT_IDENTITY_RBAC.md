@@ -30,11 +30,32 @@ Only owner/admin can invite. Invitations can grant admin, analyst, technician or
 - GET /api/v1/identity/members (owner/admin/analyst)
 - DELETE /api/v1/identity/members/{user_id} (owner/admin)
 - GET /api/v1/identity/audit (owner/admin; tenant-scoped, maximum 500 events)
+- POST /api/v1/admin/dataset-reviews (platform dataset-rights reviewer only)
+- POST /api/v1/admin/dataset-reviews/revoke (platform dataset-rights reviewer only)
+- GET /api/v1/admin/audit/verify (platform dataset-rights reviewer only)
 
 Authenticated routes require Authorization: Bearer <access_token>. Invitation delivery is manual in this pilot; the API returns a one-time token. Do not send invitation tokens through public channels.
 
 ## Tenant audit trail
 Registration, successful login, invitation creation/acceptance and membership revocation produce tenant-scoped audit events. Events are append-only at the SQLite trigger level; passwords, bearer tokens, invitation tokens and email addresses are not stored in event payloads. Company owners/admins can read only their own tenant's events. This is an application-level pilot log, not an independently immutable or tamper-proof compliance archive; production must export events to managed, access-separated immutable storage.
+
+## Central platform privileges and dataset-rights administration
+
+Dataset-rights administration no longer accepts the legacy `AXIS_ADMIN_API_TOKEN`. The admin routes now require a normal AXIS identity bearer session plus a global privilege recorded in `platform_roles`. Company owner/admin roles do not automatically grant platform-wide rights-review privileges.
+
+Supported global roles:
+- `dataset_rights_reviewer`: create and revoke dataset-rights approval records and verify the trust chain.
+- `platform_security_admin`: same endpoint access for platform security operations.
+
+Privileges are provisioned out-of-band by an authorized operations/database administrator only after identity verification and documented approval. There is deliberately no public HTTP endpoint to grant these roles. Example SQL after the intended staff member has registered and their account identity has been verified:
+
+    INSERT INTO platform_roles (user_id, role, granted_by, granted_at)
+    VALUES ('<verified-user-id>', 'dataset_rights_reviewer',
+            '<authorizing-operator-id>', '<UTC-ISO-8601-timestamp>');
+
+Record the grant in the organization's independent access-change register. Never allow company owners, API customers, or an unverified account to self-assign platform roles. The admin API records the authenticated identity's immutable user ID as the actor. The rights-signing key remains a separate server-side secret; it must be generated and managed outside the repository.
+
+This is still a controlled pilot design: SQLite identity storage, manual privilege provisioning, no MFA/SSO, no role-grant/revoke API, and no independently immutable central audit archive. Existing dataset rights checks still require exact file hashes, supported licence/permission evidence, attribution where applicable, third-party/privacy checks and appropriate legal review. An administrative signature is not a legal opinion and does not create commercial rights.
 
 ## Production blockers
 - OIDC/SSO, MFA/passkeys, verified email, password reset and secure account recovery.
@@ -45,4 +66,4 @@ Registration, successful login, invitation creation/acceptance and membership re
 - Verified invitation email delivery and tenant selection for multi-company users.
 - Privacy notices, retention/deletion workflows, contracts and independent security review.
 
-This is not an enterprise identity provider or security certification. The separate dataset-rights admin endpoints still use the legacy single admin token and require migration to centrally managed privileged identity before production.
+This is not an enterprise identity provider or security certification. Dataset-rights endpoints now use centrally provisioned global identity roles, but their operational provisioning, MFA/SSO, managed identity database, external audit archive and key lifecycle remain production blockers.
