@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 
 from app.config import settings
 from app.services.vehicle_validation import (
@@ -76,7 +76,7 @@ async def list_ai_agents():
 @router.post("/telemetry/analyse", dependencies=[Depends(require_api_key)])
 async def analyse_uploaded_telemetry(
     file: Annotated[UploadFile, File()],
-    rated_capacity_ah: float | None = None,
+    rated_capacity_ah: Annotated[float | None, Form()] = None,
 ):
     """Analyse a bounded user-supplied CSV export; no file is retained."""
     filename = Path(file.filename or "").name
@@ -116,7 +116,7 @@ async def analyse_uploaded_telemetry(
         raise
     except (ValueError, OSError) as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=422,
             detail=str(exc),
         ) from exc
     finally:
