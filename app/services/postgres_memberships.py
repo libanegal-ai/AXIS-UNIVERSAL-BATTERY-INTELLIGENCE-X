@@ -66,9 +66,10 @@ def create_postgres_invitation(
 
 def accept_postgres_invitation(
     database_url: str, invitation_token: str, tenant_id: str, password: str,
-    *, environment: str = "development",
+    *, mfa_code: str | None = None, mfa_encryption_key: str | None = None,
+    environment: str = "development",
 ) -> dict:
-    """Consume a tenant invitation; existing users must prove their password."""
+    """Consume a tenant invitation; existing users must prove their password and MFA."""
     if not invitation_token or len(invitation_token) > _TOKEN_MAX_LENGTH:
         raise IdentityError("Invitation is invalid or expired")
     if not tenant_id or not tenant_id.strip():
