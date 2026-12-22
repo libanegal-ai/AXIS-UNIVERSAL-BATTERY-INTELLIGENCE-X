@@ -24,6 +24,7 @@ from app.services.identity import (
     IdentityError,
     accept_invitation,
     invite_member,
+    list_audit_events,
     list_members,
     register_company,
     revoke_member,
@@ -383,5 +384,22 @@ async def identity_revoke_member(
     principal = _identity_principal(authorization)
     try:
         revoke_member(settings.AXIS_IDENTITY_DB_PATH, principal, user_id)
+    except IdentityError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+
+@router.get("/identity/audit")
+async def identity_audit(
+    limit: int = 100,
+    authorization: str | None = Header(default=None),
+):
+    principal = _identity_principal(authorization)
+    try:
+        return {
+            "events": list_audit_events(
+                settings.AXIS_IDENTITY_DB_PATH, principal, limit
+            )
+        }
     except IdentityError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
