@@ -1,3 +1,4 @@
+# ruff: noqa: I001
 from dataclasses import replace
 
 import pytest
