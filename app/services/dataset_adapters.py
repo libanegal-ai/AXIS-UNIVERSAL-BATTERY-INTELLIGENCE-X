@@ -11,7 +11,6 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping
 
 
 TARGET_COLUMNS = (
@@ -49,7 +48,14 @@ class CsvSignalMapping:
         )
         if not all(math.isfinite(value) for value in numeric):
             raise ValueError("Mapping transformations must be finite numbers")
-        if any(value == 0 for value in numeric if value is not self.temperature_offset_c):
+        scales = (
+            self.time_to_seconds,
+            self.voltage_to_volts,
+            self.current_to_amperes,
+            self.current_sign_multiplier,
+            self.cell_voltage_to_volts,
+        )
+        if any(value == 0 for value in scales):
             raise ValueError("Scale and sign multipliers must be non-zero")
         names = [self.timestamp, self.pack_voltage, self.pack_current, self.pack_temperature]
         names.extend(self.cell_voltage_columns)
