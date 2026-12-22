@@ -4,7 +4,7 @@ from __future__ import annotations
 import hmac
 import json
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -207,7 +207,7 @@ async def create_dataset_rights_review(
         privacy_and_database_rights_checked=payload.privacy_and_database_rights_checked,
         commercial_purpose=payload.commercial_purpose,
         reviewer=actor_id,
-        reviewed_at=datetime.now(timezone.utc).isoformat(),
+        reviewed_at=datetime.now(UTC).isoformat(),
         permission_reference=payload.permission_reference,
         legal_review_completed=payload.legal_review_completed,
     )
