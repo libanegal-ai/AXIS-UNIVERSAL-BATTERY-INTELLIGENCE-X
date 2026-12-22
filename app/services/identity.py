@@ -171,6 +171,8 @@ def login(path: str | Path, email: str, password: str, tenant_id: str | None = N
         ).fetchall()
         if not memberships:
             raise IdentityError("Account has no active company membership")
+        if tenant_id is None and len(memberships) > 1:
+            raise IdentityError("tenant_id is required because this user belongs to multiple companies")
         selected = next(
             (item for item in memberships if tenant_id is None or item["tenant_id"] == tenant_id),
             None,
