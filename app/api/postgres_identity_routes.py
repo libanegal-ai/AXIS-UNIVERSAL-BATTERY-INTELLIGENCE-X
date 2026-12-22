@@ -1,0 +1,368 @@
+"""Opt-in PostgreSQL identity API pilot.
+
+This router is deliberately separate from the legacy SQLite identity API.
+Enable only after migrations 0001-0007 and the restricted identity role have
+been provisioned. It does not silently fall back to SQLite.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+from typing import Annotated
+from urllib.parse import quote
+
+from fastapi import APIRouter, Header, HTTPException, Request, status
+from pydantic import BaseModel, Field
+
+from app.config import settings
+from app.services.identity import IdentityError
+from app.services.postgres_identity import IdentityDatabaseConfigurationError
+from app.services.postgres_identity_runtime import login_postgres, register_company_postgres
+from app.services.postgres_identity_auth import authenticate_postgres
+from app.services.postgres_memberships import (
+    accept_postgres_invitation,
+    create_postgres_invitation,
+    list_postgres_members,
+    revoke_postgres_member,
+    update_postgres_member_role,
+)
+from app.services.postgres_mfa import begin_postgres_mfa, confirm_postgres_mfa
+from app.services.postgres_account_tokens import (
+    issue_postgres_email_verification,
+    verify_postgres_email,
+    issue_postgres_password_reset,
+    reset_postgres_password,
+)
+from app.services.postgres_identity_auth import revoke_all_postgres_sessions
+
+from app.services.rate_limiting import (
+    enforce_account_action_rate_limit,
+    enforce_login_rate_limit,
+    enforce_mfa_rate_limit,
+)
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/v1/postgres-identity", tags=["PostgreSQL Identity Pilot"])
+
+
+def _database_url() -> str:
+    if not settings.AXIS_POSTGRES_IDENTITY_API_ENABLED:
+        raise HTTPException(status_code=404, detail="PostgreSQL identity pilot API is disabled")
+    if not settings.AXIS_IDENTITY_DATABASE_URL:
+        raise HTTPException(status_code=503, detail="PostgreSQL identity database is not configured")
+    return settings.AXIS_IDENTITY_DATABASE_URL
+
+
+def _environment() -> str:
+    return settings.ENVIRONMENT
+
+
+def _identity_failure(exc: Exception) -> HTTPException:
+    if isinstance(exc, IdentityError):
+        return HTTPException(status_code=401, detail=str(exc))
+    if isinstance(exc, IdentityDatabaseConfigurationError):
+        logger.error("PostgreSQL identity configuration check failed")
+        return HTTPException(status_code=503, detail="PostgreSQL identity service is unavailable")
+    logger.exception("PostgreSQL identity operation failed")
+    return HTTPException(status_code=503, detail="PostgreSQL identity service is unavailable")
+
+
+def _bearer_token(authorization: str | None) -> str:
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(status_code=401, detail="Bearer session required")
+    return token
+
+
+def _principal(authorization: str | None):
+    token = _bearer_token(authorization)
+    try:
+        return authenticate_postgres(
+            _database_url(), token, environment=_environment(),
+            require_verified_email=settings.AXIS_REQUIRE_VERIFIED_EMAIL,
+        )
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+
+
+class RegisterRequest(BaseModel):
+    company_name: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=12, max_length=256)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+    tenant_id: str
+    mfa_code: str | None = Field(default=None, min_length=6, max_length=128)
+
+
+class InvitationRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    role: str
+
+
+class InvitationAcceptRequest(BaseModel):
+    invitation_token: str = Field(min_length=20, max_length=256)
+    tenant_id: str
+    password: str = Field(min_length=12, max_length=256)
+    mfa_code: str | None = Field(default=None, min_length=6, max_length=128)
+
+
+class MemberRoleRequest(BaseModel):
+    role: str
+
+
+class TenantEmailRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    tenant_id: str
+
+
+class EmailVerificationConfirmRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=256)
+    tenant_id: str
+
+
+class PasswordResetRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class PasswordResetConfirmRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=256)
+    tenant_id: str
+    new_password: str = Field(min_length=12, max_length=256)
+
+
+class MfaConfirmRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+
+
+@router.post("/register-company", status_code=201)
+async def register_company(payload: RegisterRequest):
+    database_url = _database_url()
+    try:
+        if settings.AXIS_REQUIRE_VERIFIED_EMAIL:
+            # Validate outbound delivery configuration before creating the account.
+            from app.api.routes import _account_email_base_url
+            _account_email_base_url()
+        result = register_company_postgres(
+            database_url, payload.company_name, payload.email, payload.password,
+            environment=_environment(),
+        )
+        if settings.AXIS_REQUIRE_VERIFIED_EMAIL:
+            token = issue_postgres_email_verification(
+                database_url, payload.email, result["tenant_id"], environment=_environment()
+            )
+            if token:
+                from app.api.routes import _send_account_action_email
+                _send_account_action_email(payload.email.strip().lower(), token, purpose="email_verification")
+            return {
+                key: value for key, value in result.items() if key != "access_token"
+            } | {"email_verification_required": True}
+        return result
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+
+
+@router.post("/login")
+async def login(payload: LoginRequest, request: Request):
+    await enforce_login_rate_limit(request, payload.email)
+    try:
+        return login_postgres(
+            _database_url(), payload.email, payload.password, payload.tenant_id,
+            mfa_code=payload.mfa_code,
+            require_verified_email=settings.AXIS_REQUIRE_VERIFIED_EMAIL,
+            mfa_encryption_key=settings.AXIS_MFA_ENCRYPTION_KEY,
+            environment=_environment(),
+        )
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+
+
+@router.get("/me")
+async def me(authorization: Annotated[str | None, Header()] = None):
+    principal = _principal(authorization)
+    return {
+        "user_id": principal.user_id, "email": principal.email,
+        "tenant_id": principal.tenant_id, "company_name": principal.company_name,
+        "role": principal.role,
+    }
+
+
+@router.post("/invitations", status_code=201)
+async def create_invitation(
+    payload: InvitationRequest,
+    authorization: Annotated[str | None, Header()] = None,
+):
+    principal = _principal(authorization)
+    try:
+        return create_postgres_invitation(
+            _database_url(), principal, payload.email, payload.role,
+            environment=_environment(),
+        )
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+
+
+@router.post("/invitations/accept")
+async def accept_invitation(payload: InvitationAcceptRequest):
+    try:
+        return accept_postgres_invitation(
+            _database_url(), payload.invitation_token, payload.tenant_id,
+            payload.password, mfa_code=payload.mfa_code,
+            mfa_encryption_key=settings.AXIS_MFA_ENCRYPTION_KEY,
+            environment=_environment(),
+        )
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+
+
+@router.get("/members")
+async def members(authorization: Annotated[str | None, Header()] = None):
+    principal = _principal(authorization)
+    try:
+        return {"members": list_postgres_members(
+            _database_url(), principal, environment=_environment()
+        )}
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+
+
+@router.patch("/members/{user_id}/role")
+async def update_member_role(
+    user_id: str, payload: MemberRoleRequest,
+    authorization: Annotated[str | None, Header()] = None,
+):
+    principal = _principal(authorization)
+    try:
+        update_postgres_member_role(
+            _database_url(), principal, user_id, payload.role,
+            environment=_environment(),
+        )
+        return {"updated": True}
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+
+
+@router.delete("/members/{user_id}", status_code=204)
+async def revoke_member(
+    user_id: str, authorization: Annotated[str | None, Header()] = None,
+):
+    principal = _principal(authorization)
+    try:
+        revoke_postgres_member(
+            _database_url(), principal, user_id, environment=_environment()
+        )
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+
+
+@router.post("/email-verification/request", status_code=202)
+async def request_email_verification(payload: TenantEmailRequest, request: Request):
+    await enforce_account_action_rate_limit(request, payload.email, "postgres_verification_request")
+    database_url = _database_url()
+    try:
+        from app.api.routes import _account_email_base_url, _send_account_action_email
+        _account_email_base_url()
+        token = issue_postgres_email_verification(
+            database_url, payload.email, payload.tenant_id, environment=_environment()
+        )
+        if token:
+            _send_account_action_email(payload.email.strip().lower(), token, purpose="email_verification")
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+    return {"message": "If the account is eligible, an email with next steps will be sent."}
+
+
+@router.post("/email-verification/confirm")
+async def confirm_email_verification(payload: EmailVerificationConfirmRequest, request: Request):
+    await enforce_account_action_rate_limit(
+        request, hashlib.sha256(payload.token.encode()).hexdigest(), "postgres_verification_consume"
+    )
+    try:
+        verified = verify_postgres_email(
+            _database_url(), payload.token, payload.tenant_id, environment=_environment()
+        )
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+    if not verified:
+        raise HTTPException(status_code=400, detail="The verification link is invalid or expired")
+    return {"email_verified": True}
+
+
+@router.post("/password-reset/request", status_code=202)
+async def request_password_reset(payload: PasswordResetRequest, request: Request):
+    await enforce_account_action_rate_limit(request, payload.email, "postgres_password_reset_request")
+    try:
+        from app.api.routes import _account_email_base_url, _send_account_action_email
+        _account_email_base_url()
+        token = issue_postgres_password_reset(
+            _database_url(), payload.email, environment=_environment()
+        )
+        if token:
+            _send_account_action_email(payload.email.strip().lower(), token, purpose="password_reset")
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+    return {"message": "If the account is eligible, an email with next steps will be sent."}
+
+
+@router.post("/password-reset/confirm")
+async def confirm_password_reset(payload: PasswordResetConfirmRequest, request: Request):
+    await enforce_account_action_rate_limit(
+        request, hashlib.sha256(payload.token.encode()).hexdigest(), "postgres_password_reset_consume"
+    )
+    try:
+        changed = reset_postgres_password(
+            _database_url(), payload.token, payload.new_password, payload.tenant_id,
+            environment=_environment(),
+        )
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+    if not changed:
+        raise HTTPException(status_code=400, detail="The reset link is invalid or expired for this company")
+    return {"password_reset": True, "sessions_revoked_in_tenant": True}
+
+
+@router.post("/mfa/enrol")
+async def enrol_mfa(
+    request: Request, authorization: Annotated[str | None, Header()] = None,
+):
+    principal = _principal(authorization)
+    await enforce_mfa_rate_limit(request, principal.user_id, "postgres_enrol")
+    try:
+        return begin_postgres_mfa(
+            _database_url(), principal, settings.AXIS_MFA_ENCRYPTION_KEY,
+            environment=_environment(),
+        )
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+
+
+@router.post("/mfa/confirm")
+async def confirm_mfa(
+    payload: MfaConfirmRequest, request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+):
+    principal = _principal(authorization)
+    await enforce_mfa_rate_limit(request, principal.user_id, "postgres_confirm")
+    try:
+        codes = confirm_postgres_mfa(
+            _database_url(), principal, payload.code, settings.AXIS_MFA_ENCRYPTION_KEY,
+            environment=_environment(),
+        )
+        return {"enabled": True, "recovery_codes": codes}
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+
+
+@router.post("/sessions/revoke-all")
+async def revoke_all_sessions(authorization: Annotated[str | None, Header()] = None):
+    principal = _principal(authorization)
+    try:
+        revoked = revoke_all_postgres_sessions(
+            _database_url(), principal, environment=_environment()
+        )
+    except (IdentityError, IdentityDatabaseConfigurationError) as exc:
+        raise _identity_failure(exc) from exc
+    return {"revoked_sessions": revoked, "reauthentication_required": True}
