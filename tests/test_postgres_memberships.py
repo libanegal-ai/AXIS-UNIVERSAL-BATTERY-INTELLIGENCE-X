@@ -127,3 +127,20 @@ def test_owner_membership_cannot_be_revoked(monkeypatch, owner):
         memberships.revoke_postgres_member(
             "postgresql://example", owner, "another-owner"
         )
+
+
+def test_existing_mfa_account_cannot_accept_invitation_without_second_factor(monkeypatch):
+    conn = FakeConnection([
+        {"token_hash": "a" * 64, "email": "member@example.com",
+         "role": "analyst", "tenant_id": "tenant-1"},
+        {"id": "user-2", "password_hash": "stored-hash",
+         "is_active": True, "mfa_enabled": True},
+    ])
+    install(monkeypatch, conn)
+    monkeypatch.setattr(memberships, "_verify_password", lambda password, encoded: True)
+    with pytest.raises(IdentityError, match="MFA"):
+        memberships.accept_postgres_invitation(
+            "postgresql://example", "raw-invitation-token", "tenant-1",
+            "long-enough-password",
+        )
+    assert not any("INSERT INTO axis.identity_sessions" in q for q, _ in conn.statements)
