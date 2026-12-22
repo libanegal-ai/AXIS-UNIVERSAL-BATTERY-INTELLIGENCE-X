@@ -78,3 +78,21 @@ No OEM endorsement, certification, safety clearance, or vehicle-specific compati
 - KU Leuven BEV Energy Dynamics: https://rdr.kuleuven.be/dataset.xhtml?persistentId=doi:10.48804/8KPDTW
 
 *This is an engineering screening control, not a legal opinion or guarantee. Obtain qualified legal review for material commercial deployments.*
+
+
+## 8. Runtime commercial rights gate
+
+The adapter now defaults to commercial mode. A call to load_mapped_csv without a complete DatasetRightsReview is rejected. The review must:
+- have status COMMERCIAL_APPROVED;
+- identify the exact dataset version, source URL and filename;
+- identify the licence and licence URL;
+- record attribution for CC-BY-4.0;
+- confirm third-party and privacy/database rights checks;
+- record the intended commercial purpose, reviewer and review date;
+- include the exact source-file SHA-256.
+
+The default licence allow-list is deliberately narrow: CC-BY-4.0 and CC0-1.0. Other licence types, including non-commercial licences, are denied unless a separate written commercial permission reference and completed legal review are recorded. This exception is not automatic approval: the evidence must be independently assessed before a COMMERCIAL_APPROVED review is issued.
+
+The SHA-256 check binds the approval record to the exact file bytes. Any changed file requires a new review. The gate is an engineering safeguard, not a substitute for legal review and not protection against a dishonest or incorrectly completed review record.
+
+Research-only processing must be explicitly marked commercial_use=False at the call site and must remain outside commercial builds, products, training and services. Do not use this bypass for commercial activity.
