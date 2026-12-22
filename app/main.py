@@ -1,10 +1,37 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Header, HTTPException, Response
+from redis.asyncio import Redis
 
 from app.api.routes import router
 from app.api.tenant_telemetry import router as tenant_telemetry_router
 from app.config import settings
 from app.services.identity import IdentityError, authenticate
 from app.services.session_management import revoke_session
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    """Own one shared Redis connection pool for the lifetime of the API."""
+    redis_client = (
+        Redis.from_url(
+            settings.AXIS_REDIS_URL,
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+            health_check_interval=30,
+        )
+        if settings.AXIS_REDIS_URL
+        else None
+    )
+    application.state.axis_redis = redis_client
+    try:
+        yield
+    finally:
+        if redis_client is not None:
+            await redis_client.aclose()
+        application.state.axis_redis = None
+
 
 app = FastAPI(
     title="AXIS UNIVERSAL BATTERY INTELLIGENCE X",
@@ -13,6 +40,7 @@ app = FastAPI(
         "This service does not replace BMS/OEM protections or accredited testing."
     ),
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.include_router(router)
