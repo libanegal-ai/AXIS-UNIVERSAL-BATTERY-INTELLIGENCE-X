@@ -329,7 +329,15 @@ def _account_email_base_url() -> str:
     if not value or "\r" in value or "\n" in value:
         raise HTTPException(status_code=503, detail="Account email workflows are not configured")
     parsed = urlsplit(value)
-    if (\n        parsed.scheme != "https"\n        or not parsed.hostname\n        or parsed.username\n        or parsed.password\n        or parsed.path not in {"", "/"}\n        or parsed.query\n        or parsed.fragment\n    ):
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
         raise HTTPException(status_code=503, detail="Account email workflows are not configured")
     if not settings.AXIS_EMAIL_SMTP_HOST or not settings.AXIS_EMAIL_FROM:
         raise HTTPException(status_code=503, detail="Account email workflows are not configured")
