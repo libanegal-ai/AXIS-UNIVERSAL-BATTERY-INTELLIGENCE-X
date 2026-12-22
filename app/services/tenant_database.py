@@ -1,12 +1,8 @@
-"""PostgreSQL tenant context helpers for RLS-protected application data.
-
-The current identity service remains a SQLite pilot. These helpers deliberately
-refuse non-PostgreSQL engines so an SQLite connection cannot masquerade as RLS.
-"""
+"""PostgreSQL tenant context helpers for RLS-protected application data."""
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Iterator
 from uuid import UUID
 
 from sqlalchemy import text
