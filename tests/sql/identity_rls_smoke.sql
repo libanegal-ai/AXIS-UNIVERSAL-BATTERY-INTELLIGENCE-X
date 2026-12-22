@@ -30,7 +30,20 @@ INSERT INTO axis.identity_audit_events(event_id,tenant_id,actor_user_id,action,e
 VALUES ('b2222222-2222-4222-8222-222222222222','22222222-2222-4222-8222-222222222222',
         'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','ci.identity.created',repeat('b',64));
 
-DO $$
+-- Cross-tenant writes must fail even when the caller supplies another tenant ID.
+SELECT set_config('axis.tenant_id','11111111-1111-4111-8111-111111111111',true);
+DO $
+BEGIN
+  BEGIN
+    INSERT INTO axis.tenants(id,name)
+    VALUES ('33333333-3333-4333-8333-333333333333','Forbidden cross-tenant write');
+    RAISE EXCEPTION 'cross-tenant write unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END $;
+
+DO $
 DECLARE visible_tenants INTEGER;
 DECLARE visible_memberships INTEGER;
 DECLARE visible_events INTEGER;
