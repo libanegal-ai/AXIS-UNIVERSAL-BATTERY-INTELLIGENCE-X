@@ -8,7 +8,6 @@ from app.services.identity import (
     list_members,
     login,
     register_company,
-    require_permission,
     revoke_member,
 )
 
