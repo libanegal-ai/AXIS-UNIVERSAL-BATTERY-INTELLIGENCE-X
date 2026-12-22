@@ -334,8 +334,10 @@ def accept_invitation(path: str | Path, invitation_token: str, password: str) ->
             user_id = user["id"]
         else:
             user_id = str(uuid4())
-            conn.execute("INSERT INTO users VALUES (?, ?, ?, ?, 1)",
-                         (user_id, invitation["email"], encoded, now))
+            conn.execute(
+                "INSERT INTO users (id,email,password_hash,created_at,is_active) VALUES (?,?,?,?,1)",
+                (user_id, invitation["email"], encoded, now),
+            )
         conn.execute("INSERT INTO memberships VALUES (?, ?, ?, ?)",
                      (invitation["tenant_id"], user_id, invitation["role"], now))
         conn.execute("DELETE FROM invitations WHERE token_hash=?", (_token_hash(invitation_token),))
