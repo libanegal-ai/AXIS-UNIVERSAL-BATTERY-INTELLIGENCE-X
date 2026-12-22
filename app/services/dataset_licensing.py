@@ -5,6 +5,7 @@ This is an operational engineering control, not a legal opinion or guarantee.
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -60,7 +61,8 @@ def assert_commercial_use_allowed(
     """Raise unless the exact source file has a complete approved rights record."""
     if review is None:
         raise CommercialUseDenied("No dataset rights review supplied; commercial use denied")
-
+    if not isinstance(review.status, RightsStatus):
+        raise CommercialUseDenied("Rights status must use a recognized RightsStatus value")
     if review.status is not RightsStatus.COMMERCIAL_APPROVED:
         raise CommercialUseDenied(
             f"Dataset status {review.status.value} is not approved for commercial use"
@@ -83,12 +85,14 @@ def assert_commercial_use_allowed(
             "Incomplete rights review; missing: " + ", ".join(missing)
         )
 
-    if review.licence_id not in COMMERCIAL_LICENCES:
-        if not (review.permission_reference and review.legal_review_completed):
-            raise CommercialUseDenied(
-                "Licence is not on the commercial allow-list; reviewed written "
-                "commercial permission is required"
-            )
+    if (
+        review.licence_id not in COMMERCIAL_LICENCES
+        and not (review.permission_reference and review.legal_review_completed)
+    ):
+        raise CommercialUseDenied(
+            "Licence is not on the commercial allow-list; reviewed written "
+            "commercial permission is required"
+        )
 
     if review.licence_id == "CC-BY-4.0" and not review.attribution_text.strip():
         raise CommercialUseDenied("CC-BY-4.0 use requires recorded attribution text")
@@ -97,6 +101,9 @@ def assert_commercial_use_allowed(
         raise CommercialUseDenied("Third-party rights review is not confirmed")
     if not review.privacy_and_database_rights_checked:
         raise CommercialUseDenied("Privacy/database rights review is not confirmed")
+
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", review.source_sha256):
+        raise CommercialUseDenied("Rights review must contain a valid SHA-256 digest")
 
     path = Path(source)
     if path.name not in review.file_names:
