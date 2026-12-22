@@ -12,7 +12,7 @@ import hashlib
 import hmac
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -101,7 +101,7 @@ def append_trust_event(
     if not actor_id.strip():
         raise AdminTrustError("Authenticated actor identity is required")
     payload_json = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    occurred_at = datetime.now(timezone.utc).isoformat()
+    occurred_at = datetime.now(UTC).isoformat()
     event_id = str(uuid4())
     connection = _connect(database_path)
     try:
