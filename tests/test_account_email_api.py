@@ -219,3 +219,16 @@ def test_registration_with_verified_email_policy_sends_verification_and_no_sessi
     assert response.json()["email_verification_required"] is True
     assert "access_token" not in response.json()
     assert len(sent) == 1
+
+
+def test_production_gate_requires_explicit_verified_email_policy(monkeypatch):
+    from app.services.production_readiness import production_blockers
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "AXIS_REQUIRE_VERIFIED_EMAIL", False)
+    blocked = production_blockers(settings)
+    assert "AXIS_REQUIRE_VERIFIED_EMAIL must be enabled for production" in blocked
+
+    monkeypatch.setattr(settings, "AXIS_REQUIRE_VERIFIED_EMAIL", True)
+    unblocked_policy = production_blockers(settings)
+    assert "AXIS_REQUIRE_VERIFIED_EMAIL must be enabled for production" not in unblocked_policy
