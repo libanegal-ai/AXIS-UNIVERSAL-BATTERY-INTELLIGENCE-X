@@ -255,9 +255,12 @@ def test_live_password_recovery_invalidates_old_sessions_across_all_tenants():
     assert sessions(account["tenant_id"]) == 1
     assert sessions(other_tenant["tenant_id"]) == 1
 
+    # The same global recovery token may be confirmed through another tenant
+    # where this global identity has a valid membership. The credential change
+    # remains account-wide and invalidates sessions across both tenants.
     assert reset_postgres_password(
         IDENTITY_URL, raw_token, "CI-Only-New-Strong-Password-2026!",
-        account["tenant_id"],
+        other_tenant["tenant_id"],
     )
     assert sessions(account["tenant_id"]) == 0
     # The other tenant's row can remain physically present, but its old auth_version
