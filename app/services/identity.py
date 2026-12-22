@@ -113,6 +113,7 @@ def _connect(path: str | Path) -> sqlite3.Connection:
         ("mfa_pending_secret", "TEXT"),
         ("mfa_enabled", "INTEGER NOT NULL DEFAULT 0"),
         ("mfa_recovery_hashes", "TEXT NOT NULL DEFAULT '[]'"),
+        ("mfa_last_counter", "INTEGER NOT NULL DEFAULT -1"),
     ):
         if column not in user_columns:
             conn.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
