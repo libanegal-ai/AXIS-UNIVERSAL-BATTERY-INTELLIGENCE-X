@@ -3,6 +3,8 @@
 No source signal names, units, current polarity, or calibration are guessed.
 A caller must supply a reviewed mapping before data can be normalised.
 """
+
+# ruff: noqa: I001
 import csv
 import hashlib
 import json
