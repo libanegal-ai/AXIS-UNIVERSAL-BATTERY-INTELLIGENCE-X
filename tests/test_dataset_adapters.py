@@ -2,6 +2,7 @@ import hashlib
 
 import pytest
 
+from app.services.admin_trust import append_trust_event
 from app.services.dataset_adapters import load_mapped_csv
 from app.services.dataset_licensing import (
     DatasetRightsReview,
@@ -43,12 +44,26 @@ def mapping():
 
 
 def load(path, **kwargs):
+    review = kwargs.pop("rights_review", approved_review(path))
+    signing_key = kwargs.pop("rights_signing_key", TEST_SIGNING_KEY)
+    registry_path = kwargs.pop(
+        "rights_registry_db_path", path.parent / "rights-audit.sqlite3"
+    )
+    if review is not None and signing_key and len(signing_key) >= 32:
+        append_trust_event(
+            registry_path,
+            signing_key,
+            event_type="DATASET_RIGHTS_APPROVED",
+            actor_id="test-admin",
+            payload={"approval_signature": review.approval_signature},
+        )
     return load_mapped_csv(
         path,
         dataset_id=kwargs.pop("dataset_id", "test"),
         columns=kwargs.pop("columns", mapping()),
-        rights_review=kwargs.pop("rights_review", approved_review(path)),
-        rights_signing_key=kwargs.pop("rights_signing_key", TEST_SIGNING_KEY),
+        rights_review=review,
+        rights_signing_key=signing_key,
+        rights_registry_db_path=registry_path,
         **kwargs,
     )
 
@@ -233,3 +248,51 @@ def test_mapped_csv_enforces_sample_count_limit(tmp_path):
     path.write_text("t,v,i,temp\n0,360,1,25\n1,359,1,25\n", encoding="utf-8")
     with pytest.raises(ValueError, match="maximum sample count"):
         load(path, max_samples=1)
+
+
+
+def test_commercial_adapter_requires_trusted_registry(tmp_path):
+    path = tmp_path / "source.csv"
+    path.write_text("t,v,i,temp\\n0,360,1,25\\n1,359,1,25\\n", encoding="utf-8")
+    review = approved_review(path)
+    with pytest.raises(PermissionError, match="Trusted approval registry is required"):
+        load_mapped_csv(
+            path,
+            dataset_id="no-registry",
+            columns=mapping(),
+            rights_review=review,
+            rights_signing_key=TEST_SIGNING_KEY,
+        )
+
+
+def test_commercial_adapter_denies_revoked_approval(tmp_path):
+    path = tmp_path / "source.csv"
+    path.write_text("t,v,i,temp\\n0,360,1,25\\n1,359,1,25\\n", encoding="utf-8")
+    review = approved_review(path)
+    registry = tmp_path / "rights-audit.sqlite3"
+    append_trust_event(
+        registry,
+        TEST_SIGNING_KEY,
+        event_type="DATASET_RIGHTS_APPROVED",
+        actor_id="test-admin",
+        payload={"approval_signature": review.approval_signature},
+    )
+    append_trust_event(
+        registry,
+        TEST_SIGNING_KEY,
+        event_type="DATASET_RIGHTS_REVOKED",
+        actor_id="test-admin",
+        payload={
+            "approval_signature": review.approval_signature,
+            "reason": "Test revocation",
+        },
+    )
+    with pytest.raises(PermissionError, match="absent or revoked"):
+        load_mapped_csv(
+            path,
+            dataset_id="revoked",
+            columns=mapping(),
+            rights_review=review,
+            rights_signing_key=TEST_SIGNING_KEY,
+            rights_registry_db_path=registry,
+        )
