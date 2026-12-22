@@ -62,6 +62,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'axis_app') THEN
         EXECUTE 'REVOKE ALL ON axis.identity_platform_roles FROM axis_app';
         EXECUTE 'REVOKE ALL ON axis.identity_platform_audit_events FROM axis_app';
+        EXECUTE 'REVOKE axis_identity_service FROM axis_app';
     END IF;
 END
 $$;
