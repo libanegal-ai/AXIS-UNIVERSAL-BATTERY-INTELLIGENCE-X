@@ -17,10 +17,17 @@ class Settings(BaseSettings):
     AXIS_MFA_ENCRYPTION_KEY: str | None = None
     AXIS_REDIS_URL: str | None = None
 
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        extra="ignore",
-    )
+    # Outbound email transport. Credentials belong in deployment secrets.
+    AXIS_EMAIL_SMTP_HOST: str | None = None
+    AXIS_EMAIL_SMTP_PORT: int = 587
+    AXIS_EMAIL_SMTP_USERNAME: str | None = None
+    AXIS_EMAIL_SMTP_PASSWORD: str | None = None
+    AXIS_EMAIL_FROM: str | None = None
+    AXIS_EMAIL_USE_SSL: bool = False
+    AXIS_EMAIL_USE_STARTTLS: bool = True
+    AXIS_EMAIL_TIMEOUT_SECONDS: float = 10.0
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
 settings = Settings()
