@@ -79,7 +79,7 @@ def test_restricted_postgres_role_and_transaction_local_tenant_context():
             visible = connection.execute(
                 "SELECT id FROM axis.tenants"
             ).fetchall()
-            assert [row["id"] for row in visible] == [tenant_id]
+            assert [str(row["id"]) for row in visible] == [tenant_id]
             current = connection.execute(
                 "SELECT current_setting('axis.tenant_id', true) AS tenant_id"
             ).fetchone()
