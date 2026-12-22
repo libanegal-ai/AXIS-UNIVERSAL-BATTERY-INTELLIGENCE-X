@@ -1,9 +1,4 @@
-"""Focused tests for shared Redis authentication rate limiting.
-
-The fake Redis client keeps state across client instances to model a shared
-backend. Real Redis service integration and multi-process tests remain a
-separate CI/release gate.
-"""
+"""Focused tests for atomic shared Redis authentication rate limiting."""
 import asyncio
 import hashlib
 
@@ -21,18 +16,23 @@ class FakeRedis:
         self.fail = fail
         self.closed = False
 
-    async def eval(self, _script, _numkeys, key, _window_ms):
+    async def eval(self, _script, _numkeys, identity_key, network_key, window_ms,
+                   identity_limit, network_limit):
         if self.fail:
             raise RedisError("simulated Redis outage")
-        count = self.state.get(key, 0) + 1
-        self.state[key] = count
-        return [count, 900_000]
+        identity_count = self.state.get(identity_key, 0)
+        network_count = self.state.get(network_key, 0)
+        if identity_count >= identity_limit or network_count >= network_limit:
+            return [0, window_ms]
+        self.state[identity_key] = identity_count + 1
+        self.state[network_key] = network_count + 1
+        return [1, 0]
 
     async def aclose(self):
         self.closed = True
 
 
-def _request(peer="198.51.100.7", forwarded="203.0.113.99"):
+def _request(peer="198.51.100.7", forwarded="203.0.113.99", app=None):
     from starlette.requests import Request
 
     headers = [(b"x-forwarded-for", forwarded.encode())]
@@ -48,6 +48,8 @@ def _request(peer="198.51.100.7", forwarded="203.0.113.99"):
         "client": (peer, 12345),
         "server": ("testserver", 80),
     }
+    if app is not None:
+        scope["app"] = app
     return Request(scope)
 
 
@@ -55,7 +57,7 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-def test_login_limit_is_shared_by_identity_and_returns_retry_after(monkeypatch):
+def test_login_limit_is_shared_and_blocked_attempt_is_not_partially_counted(monkeypatch):
     state = {}
     clients = []
 
@@ -76,10 +78,14 @@ def test_login_limit_is_shared_by_identity_and_returns_retry_after(monkeypatch):
 
     assert error.value.status_code == 429
     assert error.value.headers["Retry-After"] == "900"
-    identity_key = "axis:rl:login:identity:" + hashlib.sha256(
+    identity_key = "axis:rl:{login}:identity:" + hashlib.sha256(
         b"user@example.com"
     ).hexdigest()
-    assert state[identity_key] == 6
+    network_key = "axis:rl:{login}:network:" + hashlib.sha256(
+        b"198.51.100.7"
+    ).hexdigest()
+    assert state[identity_key] == 5
+    assert state[network_key] == 5
     assert len(clients) == 6
     assert all(client.closed for client in clients)
 
@@ -98,8 +104,8 @@ def test_forwarded_ip_is_ignored_and_direct_peer_is_hashed(monkeypatch):
 
     direct_digest = hashlib.sha256(b"198.51.100.7").hexdigest()
     forwarded_digest = hashlib.sha256(b"203.0.113.99").hexdigest()
-    assert f"axis:rl:login:network:{direct_digest}" in state
-    assert f"axis:rl:login:network:{forwarded_digest}" not in state
+    assert f"axis:rl:{{login}}:network:{direct_digest}" in state
+    assert f"axis:rl:{{login}}:network:{forwarded_digest}" not in state
 
 
 def test_missing_redis_fails_closed_in_production_but_bypasses_in_development(monkeypatch):
@@ -114,7 +120,7 @@ def test_missing_redis_fails_closed_in_production_but_bypasses_in_development(mo
     _run(rate_limiting.enforce_login_rate_limit(_request(), "a@example.com"))
 
 
-def test_redis_outage_fails_closed_in_production_and_closes_client(monkeypatch):
+def test_redis_outage_fails_closed_in_production_and_closes_owned_client(monkeypatch):
     clients = []
 
     def make_client(*_args, **_kwargs):
@@ -134,7 +140,34 @@ def test_redis_outage_fails_closed_in_production_and_closes_client(monkeypatch):
     assert clients[0].closed
 
 
-def test_redis_outage_is_not_silently_accepted_in_production(monkeypatch):
+def test_shared_app_client_is_reused_and_not_closed_per_request(monkeypatch):
+    from types import SimpleNamespace
+
+    state = {}
+    clients = []
+
+    def make_client(*_args, **_kwargs):
+        client = FakeRedis(state)
+        clients.append(client)
+        return client
+
+    monkeypatch.setattr(rate_limiting.Redis, "from_url", make_client)
+    monkeypatch.setattr(settings, "AXIS_REDIS_URL", "redis://test")
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    shared = FakeRedis(state)
+    app = SimpleNamespace(state=SimpleNamespace(axis_redis=shared))
+
+    for _ in range(2):
+        _run(rate_limiting.enforce_login_rate_limit(
+            _request(app=app), "shared@example.test"
+        ))
+
+    assert clients == []
+    assert not shared.closed
+    assert len(state) == 2
+
+
+def test_redis_outage_is_not_silently_accepted_for_mfa_in_production(monkeypatch):
     monkeypatch.setattr(
         rate_limiting.Redis,
         "from_url",
