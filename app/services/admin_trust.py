@@ -1,10 +1,9 @@
-"""Authenticated dataset-rights administration and tamper-evident audit log.
+"""Dataset-rights approval and tamper-evident audit services.
 
-This is a single-admin-token pilot control, not a full identity provider.
-Use a unique high-entropy token and signing key from a secret manager.
-The SQLite event log is append-only at the application/database-trigger level;
-production deployments still need managed durable storage, backups and external
-log replication.
+HTTP authorization is enforced by the central AXIS identity/platform-role layer.
+The rights-signing key is separate and must remain in managed server-side secrets.
+The SQLite event log is append-only at the database-trigger level; production
+still needs managed durable storage, backups and independent log replication.
 """
 from __future__ import annotations
 
