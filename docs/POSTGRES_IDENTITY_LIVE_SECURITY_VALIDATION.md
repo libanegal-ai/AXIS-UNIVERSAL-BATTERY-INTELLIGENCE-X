@@ -1,0 +1,82 @@
+# PostgreSQL Identity Live Security Validation — v2.24
+
+## Purpose
+
+This change upgrades CI from a partial tenant-data RLS smoke test to an ordered,
+disposable PostgreSQL 16 identity-plane validation. It applies migrations
+0001–0007 in sequence and exercises the dedicated identity runtime role
+separately from the tenant application role.
+
+## CI database roles
+
+- `postgres`: disposable schema-migration and fixture owner only.
+- `axis_app`: tenant-facing application test role. It is non-superuser and
+  NOBYPASSRLS; migration 0004 revokes global identity-user/recovery access and
+  migration 0007 revokes platform-role control-plane access.
+- `axis_identity_service`: non-login privilege group, NOBYPASSRLS, with
+  narrowly scoped identity-plane grants.
+- `axis_identity_runtime`: disposable LOGIN principal that inherits
+  `axis_identity_service`; it is the only role used by the identity service
+  integration tests.
+
+The runtime role is intentionally separate from the tenant application role.
+The workflow does not use a superuser connection for application-level tests.
+
+## Migration sequence
+
+CI applies the following migrations in order using the disposable PostgreSQL
+schema owner:
+
+1. `0001_tenant_rls.sql`
+2. `0002_identity_foundation.sql`
+3. Provision tenant application role and its test-only table grants.
+4. `0003_identity_session_resolution.sql`
+5. `0004_dedicated_identity_service_role.sql`
+6. `0005_identity_email_token_grants.sql`
+7. `0006_identity_membership_service_grants.sql`
+8. `0007_platform_roles_governance.sql`
+9. Provision the isolated identity runtime login and grant membership in the
+   non-login identity service role.
+
+The dedicated identity role now has schema USAGE and INSERT permission on
+`axis.tenants`, required for the tenant-registration transaction. Tenant RLS
+still limits the inserted tenant row to the transaction-local tenant ID.
+
+## Live checks
+
+`tests/integration/test_postgres_identity_plane.py` verifies:
+
+- Company registration and login using the dedicated PostgreSQL identity role.
+- Bearer-session lookup and tenant membership revalidation.
+- SHA-256 session digest persistence; raw bearer tokens are not stored.
+- Wrong-tenant login rejection.
+- Cross-tenant membership rows remain invisible under forced RLS.
+- A cross-tenant membership insert is rejected by PostgreSQL RLS.
+- Identity runtime role is non-superuser and NOBYPASSRLS.
+- Tenant application role cannot read global identity users or platform-role
+  control-plane tables.
+
+The existing tenant RLS smoke test continues to validate tenant-owned battery,
+membership and audit-row isolation through the separate tenant application role.
+
+## MFA configuration adjustment
+
+The pilot API now requires the encryption key for MFA enrollment and
+confirmation operations, but does not block non-MFA login or invitation
+acceptance solely because optional MFA has not been configured. MFA-enabled
+accounts still fail closed if the key or valid second factor is unavailable.
+
+## Scope and limits
+
+- Tests run against an ephemeral PostgreSQL 16 CI service; they do not touch a
+  production database.
+- The migration owner is used only for migrations and disposable test fixtures.
+- No live production data migration is performed.
+- No down-migration scripts are implied. Rollback rehearsal must restore the
+  pre-migration snapshot or disposable database and verify the previous
+  application release.
+- These checks do not establish production readiness or external security
+  assurance.
+- API pilot remains opt-in and the legacy SQLite identity routes are unchanged.
+- No merge, deployment, customer traffic cutover or production activation is
+  included.
