@@ -63,9 +63,9 @@ def test_csv_loader_reads_pack_and_cell_channels(tmp_path):
 
     path = tmp_path / "telemetry.csv"
     path.write_text(
-        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c,cell_voltage_1_v,cell_voltage_2_v\\n"
-        "0,360,10,24,3.60,3.61\\n"
-        "1,359,11,25,3.59,3.60\\n",
+        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c,cell_voltage_1_v,cell_voltage_2_v\n"
+        "0,360,10,24,3.60,3.61\n"
+        "1,359,11,25,3.59,3.60\n",
         encoding="utf-8",
     )
     rows = load_telemetry_csv(path)
@@ -77,7 +77,7 @@ def test_csv_loader_rejects_missing_required_columns(tmp_path):
     from app.services.vehicle_validation import load_telemetry_csv
 
     path = tmp_path / "bad.csv"
-    path.write_text("timestamp_s,pack_voltage_v\\n0,360\\n1,359\\n", encoding="utf-8")
+    path.write_text("timestamp_s,pack_voltage_v\n0,360\n1,359\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Missing required columns"):
         load_telemetry_csv(path)
 
@@ -87,9 +87,9 @@ def test_csv_loader_rejects_non_finite_measurements(tmp_path):
 
     path = tmp_path / "nan.csv"
     path.write_text(
-        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c\\n"
-        "0,360,10,24\\n"
-        "1,nan,10,24\\n",
+        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c\n"
+        "0,360,10,24\n"
+        "1,nan,10,24\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="must be finite"):
@@ -130,3 +130,18 @@ def test_report_json_is_valid_and_contains_assumptions():
     payload = json.loads(report_to_json(report))
     assert payload["sample_count"] == 2
     assert "assumptions" in payload
+
+
+def test_zero_crossing_separates_charge_and_discharge_capacity():
+    report = analyse_telemetry([sample(0, current=10), sample(360, current=-10)])
+    assert report.discharge_capacity_ah == pytest.approx(0.25)
+    assert report.charge_capacity_ah == pytest.approx(0.25)
+
+
+def test_zero_crossing_separates_charge_and_discharge_energy():
+    report = analyse_telemetry([
+        sample(0, current=10, voltage=360),
+        sample(360, current=-10, voltage=360),
+    ])
+    assert report.discharge_energy_wh == pytest.approx(90.0)
+    assert report.charge_energy_wh == pytest.approx(90.0)
