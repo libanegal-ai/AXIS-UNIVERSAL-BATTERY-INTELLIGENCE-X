@@ -341,7 +341,7 @@ def _account_email_base_url() -> str:
 
 
 def _send_account_action_email(email: str, token: str, *, purpose: str) -> None:
-    from app.services.email_delivery import EmailDeliveryError, send_email
+    from app.services.email_delivery import send_email
 
     base_url = _account_email_base_url()
     if purpose == "email_verification":
@@ -371,9 +371,9 @@ def _send_account_action_email(email: str, token: str, *, purpose: str) -> None:
             text_body=text_body,
             html_body=html_body,
         )
-    except EmailDeliveryError:
-        # Never log the address, token, or message body. Public request responses
-        # remain identical for known and unknown accounts.
+    except Exception:
+        # Provider/configuration failures must not reveal account existence.
+        # Never log the address, token, or message body.
         logger.warning("AXIS account action email submission failed")
 
 
