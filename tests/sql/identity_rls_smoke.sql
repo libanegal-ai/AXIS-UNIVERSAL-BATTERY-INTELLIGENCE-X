@@ -26,7 +26,7 @@ VALUES ('b2222222-2222-4222-8222-222222222222','22222222-2222-4222-8222-22222222
 
 -- Cross-tenant writes must fail even when the caller supplies another tenant ID.
 SELECT set_config('axis.tenant_id','11111111-1111-4111-8111-111111111111',true);
-DO $
+DO $$
 BEGIN
   BEGIN
     INSERT INTO axis.tenants(id,name)
@@ -35,9 +35,9 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
   END;
-END $;
+END $$;
 
-DO $
+DO $$
 DECLARE visible_tenants INTEGER;
 DECLARE visible_memberships INTEGER;
 DECLARE visible_events INTEGER;
