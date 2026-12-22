@@ -1,0 +1,105 @@
+"""Live PostgreSQL identity-plane tests using separate restricted runtime roles."""
+from __future__ import annotations
+
+import hashlib
+import os
+from uuid import uuid4
+
+import psycopg
+import pytest
+
+from app.services.identity import IdentityError
+from app.services.postgres_identity import identity_transaction
+from app.services.postgres_identity_auth import authenticate_postgres
+from app.services.postgres_identity_runtime import login_postgres, register_company_postgres
+
+IDENTITY_URL = os.getenv("AXIS_TEST_POSTGRES_IDENTITY_URL")
+TENANT_APP_URL = os.getenv("AXIS_TEST_POSTGRES_URL")
+
+pytestmark = pytest.mark.skipif(
+    not IDENTITY_URL or not TENANT_APP_URL,
+    reason="dedicated PostgreSQL identity and tenant-app test URLs are required",
+)
+
+
+def _register(label: str) -> dict:
+    unique = uuid4().hex
+    return register_company_postgres(
+        IDENTITY_URL,
+        f"AXIS CI {label} {unique[:8]}",
+        f"axis-{label}-{unique}@example.invalid",
+        "CI-Only-Strong-Password-2026!",
+    )
+
+
+def test_identity_runtime_registers_logs_in_and_resolves_digest_only_session():
+    account = _register("auth")
+    login = login_postgres(
+        IDENTITY_URL,
+        f"axis-auth-{account['tenant_id']}@example.invalid",
+        "CI-Only-Strong-Password-2026!",
+        account["tenant_id"],
+    )
+    principal = authenticate_postgres(IDENTITY_URL, login["access_token"])
+
+    assert principal.user_id == account["user_id"]
+    assert principal.tenant_id == account["tenant_id"]
+    assert principal.role == "owner"
+
+    expected_digest = hashlib.sha256(login["access_token"].encode()).hexdigest()
+    with identity_transaction(
+        IDENTITY_URL, tenant_id=account["tenant_id"]
+    ) as connection:
+        row = connection.execute(
+            """SELECT token_hash FROM axis.identity_sessions
+               WHERE tenant_id=%s AND user_id=%s AND token_hash=%s""",
+            (account["tenant_id"], account["user_id"], expected_digest),
+        ).fetchone()
+        assert row is not None
+        assert login["access_token"] not in row["token_hash"]
+
+
+def test_wrong_tenant_membership_is_hidden_and_cross_tenant_insert_is_blocked():
+    tenant_a = _register("tenant-a")
+    tenant_b = _register("tenant-b")
+
+    with pytest.raises(IdentityError, match="not a member"):
+        login_postgres(
+            IDENTITY_URL,
+            f"axis-tenant-a-{tenant_a['tenant_id']}@example.invalid",
+            "CI-Only-Strong-Password-2026!",
+            tenant_b["tenant_id"],
+        )
+
+    with identity_transaction(
+        IDENTITY_URL, tenant_id=tenant_b["tenant_id"]
+    ) as connection:
+        visible = connection.execute(
+            "SELECT count(*) AS count FROM axis.identity_memberships WHERE tenant_id=%s",
+            (tenant_a["tenant_id"],),
+        ).fetchone()["count"]
+        assert visible == 0
+
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute(
+                """INSERT INTO axis.identity_memberships
+                   (tenant_id, user_id, role) VALUES (%s, %s, 'viewer')""",
+                (tenant_a["tenant_id"], tenant_a["user_id"]),
+            )
+
+
+def test_identity_runtime_role_is_non_superuser_and_nobypassrls():
+    with psycopg.connect(IDENTITY_URL) as connection:
+        role = connection.execute(
+            """SELECT rolsuper, rolbypassrls
+               FROM pg_roles WHERE rolname=current_user"""
+        ).fetchone()
+    assert role == (False, False)
+
+
+def test_tenant_application_role_cannot_read_global_identity_tables():
+    with psycopg.connect(TENANT_APP_URL) as connection:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute("SELECT id FROM axis.identity_users LIMIT 1").fetchone()
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute("SELECT user_id FROM axis.identity_platform_roles LIMIT 1").fetchone()
