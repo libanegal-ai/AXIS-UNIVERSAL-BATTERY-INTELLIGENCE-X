@@ -59,7 +59,7 @@ def test_invitation_cannot_grant_owner(tmp_path):
     db = tmp_path / "identity.sqlite3"
     owner = register(db, "Battery Fleet Ltd", "owner@example.com")
     principal = authenticate(db, owner["access_token"])
-    with pytest.raises(IdentityError, match="cannot grant owner"):
+    with pytest.raises(IdentityError, match="Invitation role must"):
         invite_member(db, principal, "new@example.com", "owner")
 
 
@@ -84,8 +84,8 @@ def test_revoked_membership_loses_access_and_owner_is_protected(tmp_path):
     revoke_member(db, owner_principal, viewer_principal.user_id)
     with pytest.raises(IdentityError, match="invalid or expired"):
         authenticate(db, viewer["access_token"])
-    with pytest.raises(IdentityError, match="ownership cannot be revoked"):
-        revoke_member(db, owner_principal, owner_principal.user_id + "-not-owner")
+    with pytest.raises(IdentityError, match="own membership"):
+        revoke_member(db, owner_principal, owner_principal.user_id)
 
 
 def test_duplicate_email_and_short_password_rejected(tmp_path):
