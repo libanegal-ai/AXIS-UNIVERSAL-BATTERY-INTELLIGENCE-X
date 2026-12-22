@@ -44,6 +44,8 @@ still limits the inserted tenant row to the transaction-local tenant ID.
 
 ## Live checks
 
+The integration helper converts the application's `postgresql+psycopg://` SQLAlchemy URL to a standard `postgresql://` libpq URI when opening direct psycopg connections for role-attribute and privilege-boundary assertions.
+
 `tests/integration/test_postgres_identity_plane.py` verifies:
 
 - Company registration and login using the dedicated PostgreSQL identity role.
