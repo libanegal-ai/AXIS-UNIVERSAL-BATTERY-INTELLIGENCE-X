@@ -54,6 +54,34 @@ def test_non_approved_review_cannot_be_signed(tmp_path):
         issue_dataset_approval(tmp_path / "trust.sqlite3", KEY, actor_id="admin:test", review=pending)
 
 
+
+def test_approval_requires_complete_rights_evidence(tmp_path):
+    incomplete = replace(review(), third_party_rights_checked=False)
+    with pytest.raises(AdminTrustError, match="Third-party"):
+        issue_dataset_approval(
+            tmp_path / "trust.sqlite3", KEY, actor_id="user-123", review=incomplete
+        )
+
+
+def test_approval_requires_permission_for_non_allowlisted_licence(tmp_path):
+    restricted = replace(
+        review(), licence_id="CC-BY-NC-4.0", legal_review_completed=True,
+        permission_reference="",
+    )
+    with pytest.raises(AdminTrustError, match="Written commercial permission"):
+        issue_dataset_approval(
+            tmp_path / "trust.sqlite3", KEY, actor_id="user-123", review=restricted
+        )
+
+
+def test_cc_by_approval_requires_attribution(tmp_path):
+    cc_by = replace(review(), licence_id="CC-BY-4.0", attribution_text="")
+    with pytest.raises(AdminTrustError, match="attribution"):
+        issue_dataset_approval(
+            tmp_path / "trust.sqlite3", KEY, actor_id="user-123", review=cc_by
+        )
+
+
 def test_revocation_is_a_new_audit_event(tmp_path):
     db = tmp_path / "trust.sqlite3"
     signed = issue_dataset_approval(db, KEY, actor_id="admin:test", review=review())
