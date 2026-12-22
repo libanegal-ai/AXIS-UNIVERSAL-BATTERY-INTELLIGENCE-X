@@ -16,9 +16,15 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.services.identity import IdentityError
+from app.services.postgres_account_tokens import (
+    issue_postgres_email_verification,
+    issue_postgres_password_reset,
+    reset_postgres_password,
+    verify_postgres_email,
+)
 from app.services.postgres_identity import IdentityDatabaseConfigurationError
+from app.services.postgres_identity_auth import authenticate_postgres, revoke_all_postgres_sessions
 from app.services.postgres_identity_runtime import login_postgres, register_company_postgres
-from app.services.postgres_identity_auth import authenticate_postgres
 from app.services.postgres_memberships import (
     accept_postgres_invitation,
     create_postgres_invitation,
@@ -27,13 +33,6 @@ from app.services.postgres_memberships import (
     update_postgres_member_role,
 )
 from app.services.postgres_mfa import begin_postgres_mfa, confirm_postgres_mfa
-from app.services.postgres_account_tokens import (
-    issue_postgres_email_verification,
-    verify_postgres_email,
-    issue_postgres_password_reset,
-    reset_postgres_password,
-)
-from app.services.postgres_identity_auth import revoke_all_postgres_sessions
 
 from app.services.rate_limiting import (
     enforce_account_action_rate_limit,
@@ -58,8 +57,8 @@ def _environment() -> str:
 
 
 def _send_postgres_account_action_email(email: str, token: str, *, purpose: str, tenant_id: str) -> None:
-    from app.services.email_delivery import EmailDeliveryError, send_email
     from app.api.routes import _account_email_base_url
+    from app.services.email_delivery import EmailDeliveryError, send_email
 
     base_url = _account_email_base_url()
     if purpose == "email_verification":
