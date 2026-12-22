@@ -14,6 +14,7 @@
 5. `app/services/tenant_database.py` validates tenant UUIDs, refuses non-PostgreSQL engines, rejects database runtime roles with SUPERUSER or BYPASSRLS, and sets tenant context with transaction-local `set_config(..., true)`.
 6. `POST /api/v1/identity/logout` revokes the current opaque bearer session. Only the SHA-256 token hash is deleted; the raw token is never persisted.
 7. Unit tests cover tenant UUID validation, non-PostgreSQL fail-closed behavior, and session revocation.
+8. Optional PostgreSQL RLS integration test verifies cross-tenant reads return no rows and cross-tenant writes are denied.
 
 ## Required application usage
 
@@ -32,15 +33,16 @@ with tenant_transaction(engine, principal.tenant_id) as connection:
 
 The transaction helper sets a transaction-local value, so it is cleared automatically at commit/rollback and cannot bleed into a later pooled connection checkout.
 
-## Deployment procedure
+## Deployment and integration test procedure
 
 1. Back up the database and apply the SQL migration with a dedicated schema migration owner.
 2. Create a separate application database role that is not SUPERUSER and does not have BYPASSRLS. Do not run the application as the migration owner or PostgreSQL superuser.
 3. Grant that role only the required schema/table privileges; do not grant ownership, role-management, schema-creation or RLS-bypass privileges.
 4. Configure the application to connect through that restricted role.
 5. Route every tenant-owned query through `tenant_transaction`.
-6. Run integration tests against the actual PostgreSQL major version and actual restricted runtime role.
-7. Inspect every new customer-data table and require RLS ENABLE + FORCE plus tenant-scoped USING and WITH CHECK policies before release.
+6. Set `AXIS_TEST_POSTGRES_URL` in CI to a pre-migrated test database URL using the restricted runtime role. The integration test is skipped when this variable is absent.
+7. Run integration tests against the actual PostgreSQL major version and actual restricted runtime role.
+8. Inspect every new customer-data table and require RLS ENABLE + FORCE plus tenant-scoped USING and WITH CHECK policies before release.
 
 ## Scope and limitations — read before deployment
 
@@ -48,7 +50,7 @@ The transaction helper sets a transaction-local value, so it is cleared automati
 - The current battery telemetry analysis endpoint remains an in-memory CSV pilot and is not yet wired to persist into these PostgreSQL tables.
 - The migration protects only the two tables it creates. It does not automatically secure future tables, object storage, search indexes, caches, queues, logs, exports or backups.
 - The RLS helper is a database access primitive, not proof that every application query uses it. Application integration and PostgreSQL integration tests are still required.
-- Automated PostgreSQL integration tests have not yet been run in this increment. SQLite unit tests do not prove PostgreSQL RLS behavior.
+- The PostgreSQL integration test has been added but has not yet been executed against a live PostgreSQL database in this increment. A skipped test is not a passing isolation test.
 - Logout revokes the current session only. Device/session listing, revoke-all, refresh-token rotation, MFA/SSO and recovery flows remain outstanding.
 - SQLite identity audit triggers are not an independent immutable archive. External audit replication and access-change governance remain required.
 - No production secrets, live PostgreSQL deployment, customer data migration, external security review or penetration test has been performed.
