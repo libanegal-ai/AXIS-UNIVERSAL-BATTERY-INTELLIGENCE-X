@@ -4,6 +4,12 @@
 -- This creates the target schema only; it does NOT migrate SQLite records
 -- or switch the application runtime. See docs/IDENTITY_POSTGRES_MIGRATION.md.
 
+CREATE TABLE IF NOT EXISTS axis.tenants (
+    id UUID PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 200),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS axis.identity_users (
     id UUID PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,
@@ -111,7 +117,7 @@ DO $$
 DECLARE table_name TEXT;
 BEGIN
   FOREACH table_name IN ARRAY ARRAY[
-    'identity_memberships','identity_sessions','identity_invitations',
+    'tenants','identity_memberships','identity_sessions','identity_invitations',
     'identity_email_tokens','identity_audit_events'
   ] LOOP
     EXECUTE format('ALTER TABLE axis.%I ENABLE ROW LEVEL SECURITY', table_name);
