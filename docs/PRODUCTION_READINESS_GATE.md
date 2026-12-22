@@ -58,3 +58,8 @@ See `.env.production.example` for names only. Do not copy placeholder values int
 A green CI run proves only that the tested code passed those tests. It does not prove that the cloud environment, identity provider, managed databases, keys, monitoring, legal obligations or safety processes are production-ready.
 
 **No production traffic is permitted until every release gate is evidenced, reviewed and explicitly approved.**
+
+
+## CI correction note
+
+The first v2.7 CI attempt passed compilation and all tests (100 passed, 5 skipped) but Ruff identified import ordering and an overly broad Redis exception handler. Both findings were corrected in the subsequent commit. A fresh CI run on the corrected head is required before accepting this PR.
