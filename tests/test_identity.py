@@ -1,4 +1,6 @@
 # ruff: noqa: I001
+import sqlite3
+
 import pytest
 
 from app.services.identity import (
@@ -132,9 +134,9 @@ def test_identity_audit_is_tenant_scoped_and_append_only(tmp_path):
     }
     with pytest.raises(IdentityError, match="Insufficient permissions"):
         list_audit_events(db, analyst)
-    conn = __import__("sqlite3").connect(db)
+    conn = sqlite3.connect(db)
     try:
-        with pytest.raises(__import__("sqlite3").IntegrityError, match="append-only"):
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             conn.execute("DELETE FROM identity_audit")
     finally:
         conn.close()
