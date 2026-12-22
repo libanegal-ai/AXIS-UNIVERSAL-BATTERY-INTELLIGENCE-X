@@ -220,6 +220,7 @@ def register_company(path: str | Path, company_name: str, email: str, password: 
 def login(
     path: str | Path, email: str, password: str,
     tenant_id: str | None = None, mfa_code: str | None = None,
+    require_verified_email: bool = False,
 ) -> dict:
     email = _email(email)
     conn = _connect(path)
@@ -228,6 +229,8 @@ def login(
         user = conn.execute("SELECT * FROM users WHERE email=? AND is_active=1", (email,)).fetchone()
         if not user or not _verify_password(password, user["password_hash"]):
             raise IdentityError("Invalid email or password")
+        if require_verified_email and not user["email_verified"]:
+            raise IdentityError("Email verification is required before signing in")
         if user["mfa_enabled"]:
             from app.services.mfa import consume_mfa_code
 
@@ -261,13 +264,15 @@ def login(
         conn.close()
 
 
-def authenticate(path: str | Path, token: str | None) -> Principal:
+def authenticate(
+    path: str | Path, token: str | None, *, require_verified_email: bool = False
+) -> Principal:
     if not token:
         raise IdentityError("Authentication required")
     conn = _connect(path)
     try:
         row = conn.execute(
-            """SELECT u.id user_id,u.email,m.tenant_id,t.name company_name,m.role
+            """SELECT u.id user_id,u.email,m.tenant_id,t.name company_name,m.role,u.email_verified
                FROM sessions s JOIN users u ON u.id=s.user_id
                JOIN memberships m ON m.user_id=u.id AND m.tenant_id=s.tenant_id
                JOIN tenants t ON t.id=m.tenant_id
@@ -277,7 +282,9 @@ def authenticate(path: str | Path, token: str | None) -> Principal:
         ).fetchone()
         if not row:
             raise IdentityError("Session is invalid or expired")
-        return Principal(**dict(row))
+        if require_verified_email and not row["email_verified"]:
+            raise IdentityError("Email verification is required before accessing AXIS")
+        return Principal(**{key: row[key] for key in ("user_id", "email", "tenant_id", "company_name", "role")})
     finally:
         conn.close()
 
