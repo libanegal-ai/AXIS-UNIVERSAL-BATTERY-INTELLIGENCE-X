@@ -46,3 +46,87 @@ def test_missing_cell_channels_are_explicitly_flagged():
     ])
     assert report.min_cell_voltage_v is None
     assert any("No cell-level" in warning for warning in report.warnings)
+
+
+def test_trapezoidal_integration_uses_changing_current_and_voltage():
+    report = analyse_telemetry(
+        [sample(0, current=10, voltage=360), sample(360, current=20, voltage=360)],
+        rated_capacity_ah=3.0,
+    )
+    assert report.discharge_capacity_ah == pytest.approx(1.5)
+    assert report.discharge_energy_wh == pytest.approx(540.0)
+    assert report.soh_percent == pytest.approx(50.0)
+
+
+def test_csv_loader_reads_pack_and_cell_channels(tmp_path):
+    from app.services.vehicle_validation import load_telemetry_csv
+
+    path = tmp_path / "telemetry.csv"
+    path.write_text(
+        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c,cell_voltage_1_v,cell_voltage_2_v\\n"
+        "0,360,10,24,3.60,3.61\\n"
+        "1,359,11,25,3.59,3.60\\n",
+        encoding="utf-8",
+    )
+    rows = load_telemetry_csv(path)
+    assert len(rows) == 2
+    assert rows[0].cell_voltages_v == (3.60, 3.61)
+
+
+def test_csv_loader_rejects_missing_required_columns(tmp_path):
+    from app.services.vehicle_validation import load_telemetry_csv
+
+    path = tmp_path / "bad.csv"
+    path.write_text("timestamp_s,pack_voltage_v\\n0,360\\n1,359\\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Missing required columns"):
+        load_telemetry_csv(path)
+
+
+def test_csv_loader_rejects_non_finite_measurements(tmp_path):
+    from app.services.vehicle_validation import load_telemetry_csv
+
+    path = tmp_path / "nan.csv"
+    path.write_text(
+        "timestamp_s,pack_voltage_v,pack_current_a,pack_temperature_c\\n"
+        "0,360,10,24\\n"
+        "1,nan,10,24\\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="must be finite"):
+        load_telemetry_csv(path)
+
+
+def test_large_telemetry_gap_requires_review():
+    report = analyse_telemetry([sample(0), sample(12)])
+    assert report.data_quality == "REVIEW_REQUIRED"
+    assert any("gap greater than 10 seconds" in warning for warning in report.warnings)
+
+
+def test_cell_channel_count_change_requires_review():
+    report = analyse_telemetry([
+        sample(0, cells=(3.60, 3.61)),
+        sample(1, cells=(3.59,)),
+    ])
+    assert report.data_quality == "REVIEW_REQUIRED"
+    assert any("channel count changes" in warning for warning in report.warnings)
+
+
+def test_capacity_ratio_above_120_percent_is_flagged():
+    report = analyse_telemetry(
+        [sample(0, current=10), sample(360, current=10)],
+        rated_capacity_ah=0.5,
+    )
+    assert report.soh_percent == pytest.approx(200.0)
+    assert report.data_quality == "REVIEW_REQUIRED"
+    assert any("exceeds 120%" in warning for warning in report.warnings)
+
+
+def test_report_json_is_valid_and_contains_assumptions():
+    import json
+
+    from app.services.vehicle_validation import report_to_json
+
+    report = analyse_telemetry([sample(0), sample(1)])
+    payload = json.loads(report_to_json(report))
+    assert payload["sample_count"] == 2
+    assert "assumptions" in payload
