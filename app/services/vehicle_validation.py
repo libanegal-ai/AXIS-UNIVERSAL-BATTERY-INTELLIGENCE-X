@@ -121,19 +121,30 @@ def analyse_telemetry(
 
     durations = [rows[i + 1].timestamp_s - rows[i].timestamp_s for i in range(len(rows) - 1)]
     discharge_ah = charge_ah = discharge_wh = charge_wh = 0.0
+
+    def integrate_signed_linear(start: float, end: float, duration: float) -> tuple[float, float]:
+        """Return positive and absolute-negative areas under a linearly sampled signal."""
+        scale = duration / 3600
+        if start >= 0 and end >= 0:
+            return (start + end) * 0.5 * scale, 0.0
+        if start <= 0 and end <= 0:
+            return 0.0, -(start + end) * 0.5 * scale
+        # Split the interval at the linearly interpolated zero crossing.
+        fraction = abs(start) / (abs(start) + abs(end))
+        triangle = 0.5 * abs(start) * duration * fraction / 3600
+        other_triangle = 0.5 * abs(end) * duration * (1 - fraction) / 3600
+        return (triangle, other_triangle) if start > 0 else (other_triangle, triangle)
+
     for i, dt in enumerate(durations):
         a, b = rows[i], rows[i + 1]
-        mean_current = (a.pack_current_a + b.pack_current_a) / 2
-        mean_power = (a.pack_voltage_v * a.pack_current_a +
-                      b.pack_voltage_v * b.pack_current_a) / 2
-        if mean_current > 0:
-            discharge_ah += mean_current * dt / 3600
-        elif mean_current < 0:
-            charge_ah += -mean_current * dt / 3600
-        if mean_power > 0:
-            discharge_wh += mean_power * dt / 3600
-        elif mean_power < 0:
-            charge_wh += -mean_power * dt / 3600
+        discharge, charge = integrate_signed_linear(a.pack_current_a, b.pack_current_a, dt)
+        discharge_ah += discharge
+        charge_ah += charge
+        power_a = a.pack_voltage_v * a.pack_current_a
+        power_b = b.pack_voltage_v * b.pack_current_a
+        discharge_energy, charge_energy = integrate_signed_linear(power_a, power_b, dt)
+        discharge_wh += discharge_energy
+        charge_wh += charge_energy
 
     cell_values = [v for row in rows for v in row.cell_voltages_v]
     if cell_values and any(len(row.cell_voltages_v) != len(rows[0].cell_voltages_v) for row in rows):
