@@ -1,6 +1,7 @@
 from fastapi import FastAPI, Header, HTTPException, Response
 
 from app.api.routes import router
+from app.api.tenant_telemetry import router as tenant_telemetry_router
 from app.config import settings
 from app.services.identity import IdentityError, authenticate
 from app.services.session_management import revoke_session
@@ -15,6 +16,7 @@ app = FastAPI(
 )
 
 app.include_router(router)
+app.include_router(tenant_telemetry_router)
 
 
 @app.post("/api/v1/identity/logout", status_code=204)
