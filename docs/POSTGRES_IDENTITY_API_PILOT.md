@@ -62,10 +62,13 @@ password reset as an account-wide credential change:
 
 The tenant ID is currently confirmation context; it is **not cryptographically
 bound into the recovery-token record at issuance**. This distinction must remain
-visible in product and security documentation. A product/security owner must
-explicitly approve account-wide recovery semantics before production use. If
-tenant-local recovery is required, credentials and recovery tokens need a
-tenant-scoped data-model redesign rather than a route-only adjustment.
+visible in product and security documentation. The project owner explicitly
+approved account-wide recovery semantics on 23 December 2026; the decision is
+recorded in PR #31. This closes the product-policy choice only. It does not
+close the independent security, operational, privacy or production-release
+gates listed below. If tenant-local recovery is required in a future version,
+credentials and recovery tokens need a tenant-scoped data-model redesign rather
+than a route-only adjustment.
 
 ## Security boundaries
 
