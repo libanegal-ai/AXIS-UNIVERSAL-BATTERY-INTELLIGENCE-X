@@ -15,7 +15,7 @@ from app.services.mfa import _decrypt, _totp
 from app.services.postgres_identity import identity_transaction
 from app.services.postgres_identity_runtime import _append_audit
 
-_ALLOWED_ACTIONS = {"mfa.enrol", "mfa.confirm"}
+_ALLOWED_ACTIONS = {"mfa.enrol", "mfa.confirm", "mfa.disable", "mfa.recovery.regenerate"}
 _CHALLENGE_TTL = timedelta(minutes=5)
 
 
@@ -81,6 +81,8 @@ def issue_postgres_step_up_challenge(
 
         factor_kind = None
         factor_value = None
+        if action in {"mfa.disable", "mfa.recovery.regenerate"} and not row["mfa_enabled"]:
+            raise IdentityError("MFA is not enabled for this account")
         if row["mfa_enabled"]:
             if not mfa_code or len(mfa_code) > 128:
                 raise IdentityError("A valid existing MFA factor is required")
