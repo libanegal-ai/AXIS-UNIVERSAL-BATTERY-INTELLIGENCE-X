@@ -153,7 +153,7 @@ def issue_postgres_step_up_challenge(
         )
         _append_audit(
             connection, tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id, action="identity.mfa_step_up_issued",
+            actor_user_id=principal.user_id, action=f"identity.{action.replace(chr(46), chr(95))}_step_up_issued",
         )
     return {
         "challenge": raw_challenge,
