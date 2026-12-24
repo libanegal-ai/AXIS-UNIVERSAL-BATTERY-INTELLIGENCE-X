@@ -111,6 +111,15 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
         json={"action": "mfa.enrol", "password": "wrong-password"},
     )
     assert stolen_bearer_attempt.status_code == 401
+    with identity_transaction(IDENTITY_URL, tenant_id=tenant_id) as connection:
+        failed_step_up_audit = connection.execute(
+            """SELECT action FROM axis.identity_audit_events
+               WHERE tenant_id=%s AND actor_user_id=%s
+                 AND action='identity.mfa_enrol_step_up_failed'
+               ORDER BY occurred_at DESC LIMIT 1""",
+            (tenant_id, owner["user_id"]),
+        ).fetchone()
+    assert failed_step_up_audit is not None
 
     # Give the same global identity a second tenant session. MFA activation
     # must invalidate this session through the global auth_version epoch.
