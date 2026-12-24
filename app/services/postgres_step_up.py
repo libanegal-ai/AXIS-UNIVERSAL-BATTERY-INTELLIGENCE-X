@@ -172,6 +172,20 @@ def consume_postgres_step_up_challenge(
     if action not in _ALLOWED_ACTIONS or not challenge or len(challenge) > 256:
         raise IdentityError("Step-up challenge is invalid or expired")
     session_hash = _token_hash(session_token)
+    active_session = connection.execute(
+        """
+        SELECT 1
+        FROM axis.identity_sessions AS s
+        JOIN axis.identity_users AS u ON u.id=s.user_id
+        WHERE s.token_hash=%s AND s.tenant_id=%s AND s.user_id=%s
+          AND s.expires_at>now() AND s.auth_version=u.auth_version
+        FOR UPDATE OF s
+        """,
+        (session_hash, principal.tenant_id, principal.user_id),
+    ).fetchone()
+    if not active_session:
+        raise IdentityError("Session is invalid or expired")
+
     row = connection.execute(
         """
         SELECT challenge_hash, factor_kind, factor_value, mfa_state_hash
