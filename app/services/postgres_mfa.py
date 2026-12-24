@@ -21,6 +21,7 @@ from app.services.identity import SESSION_HOURS, IdentityError, Principal, _toke
 from app.services.mfa import ISSUER, _decrypt, _encrypt, _totp
 from app.services.postgres_identity import identity_transaction
 from app.services.postgres_step_up import consume_postgres_step_up_challenge
+from app.services.postgres_identity_runtime import _append_audit
 
 
 def begin_postgres_mfa(database_url: str, principal: Principal, encryption_key: str | None, *, session_token: str, challenge: str, environment: str = "development") -> dict:
@@ -234,6 +235,7 @@ def disable_postgres_mfa(
         )
         if cursor.rowcount != 1:
             raise IdentityError("MFA could not be disabled")
+        _append_audit(connection, tenant_id=principal.tenant_id, actor_user_id=principal.user_id, action="identity.mfa_disabled")
         return {"enabled": False, **_rotate_global_session(connection, principal)}
 
 
@@ -259,4 +261,5 @@ def regenerate_postgres_mfa_recovery_codes(
         )
         if cursor.rowcount != 1:
             raise IdentityError("Recovery codes could not be regenerated")
+        _append_audit(connection, tenant_id=principal.tenant_id, actor_user_id=principal.user_id, action="identity.mfa_recovery_codes_regenerated")
         return {"recovery_codes": recovery_codes, **_rotate_global_session(connection, principal)}
