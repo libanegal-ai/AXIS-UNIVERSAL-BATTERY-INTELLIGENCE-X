@@ -264,6 +264,7 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
     assert len(recovery_codes) == 10
     assert all(len(item) == 32 for item in recovery_codes)
     assert len(set(recovery_codes)) == 10
+    initial_recovery_codes = recovery_codes
 
     # Activation invalidates every previous session, including another
     # tenant's session, and returns a newly rotated session for this caller.
@@ -294,6 +295,43 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
         json={"challenge": recovery_step_up.json()["challenge"]},
     )
     assert recovery_enrolment.status_code == 200, recovery_enrolment.text
+    replacement_secret = recovery_enrolment.json()["secret"]
+
+    # The factor used to authorize beginning replacement is consumed once.
+    consumed_enrolment_factor = client.post(
+        "/api/v1/postgres-identity/login",
+        json={"email": email, "password": password,
+              "tenant_id": tenant_id, "mfa_code": initial_recovery_codes[1]},
+    )
+    assert consumed_enrolment_factor.status_code == 401
+
+    replacement_confirm_step_up = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=headers,
+        json={
+            "action": "mfa.confirm", "password": password,
+            "mfa_code": initial_recovery_codes[2],
+        },
+    )
+    assert replacement_confirm_step_up.status_code == 200, replacement_confirm_step_up.text
+    replacement_confirmed = client.post(
+        "/api/v1/postgres-identity/mfa/confirm",
+        headers=headers,
+        json={
+            "code": _totp(replacement_secret, int(time.time())),
+            "challenge": replacement_confirm_step_up.json()["challenge"],
+        },
+    )
+    assert replacement_confirmed.status_code == 200, replacement_confirmed.text
+    recovery_codes = replacement_confirmed.json()["recovery_codes"]
+    assert len(recovery_codes) == 10
+    assert all(len(item) == 32 for item in recovery_codes)
+    replaced_session = client.get("/api/v1/postgres-identity/me", headers=headers)
+    assert replaced_session.status_code == 401
+    headers = {
+        "Authorization": f"Bearer {replacement_confirmed.json()['access_token']}"
+    }
+    assert client.get("/api/v1/postgres-identity/me", headers=headers).status_code == 200
 
     blocked_without_factor = client.post(
         "/api/v1/postgres-identity/login",
@@ -310,7 +348,7 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
     assert replayed_enrollment_code.status_code == 401
 
     # A fresh code from the next time-step remains valid.
-    fresh_totp = _totp(secret, (int(time.time() // 30) + 1) * 30)
+    fresh_totp = _totp(replacement_secret, (int(time.time() // 30) + 1) * 30)
     fresh_totp_login = client.post(
         "/api/v1/postgres-identity/login",
         json={"email": email, "password": password,
