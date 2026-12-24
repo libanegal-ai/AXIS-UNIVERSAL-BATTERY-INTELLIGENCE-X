@@ -15,12 +15,11 @@ from app.api import postgres_identity_routes as identity_api
 from app.api import routes as legacy_routes
 from app.main import app
 from app.services.identity import IdentityError
-from app.services.postgres_identity_auth import authenticate_postgres
 from app.services.mfa import _totp
+from app.services.postgres_identity import identity_transaction
+from app.services.postgres_identity_auth import authenticate_postgres, revoke_postgres_session
 from app.services.postgres_mfa import begin_postgres_mfa
 from app.services.postgres_step_up import issue_postgres_step_up_challenge
-from app.services.postgres_identity_auth import revoke_postgres_session
-from app.services.postgres_identity import identity_transaction
 from app.services.postgres_identity_runtime import register_company_postgres
 
 IDENTITY_URL = os.getenv("AXIS_TEST_POSTGRES_IDENTITY_URL")
