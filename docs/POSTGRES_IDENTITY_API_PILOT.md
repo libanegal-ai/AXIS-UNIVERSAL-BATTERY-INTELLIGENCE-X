@@ -72,10 +72,7 @@ the dedicated identity-service role. Step-up issuance is rate-limited through
 the shared Redis-backed limiter. Passwords, MFA codes, recovery codes, raw
 bearer tokens and raw challenges must never be logged.
 
-**Not yet exposed:** dedicated MFA-disable and recovery-code-regeneration
-endpoints. They must not be added without the same step-up enforcement and
-atomic session/recovery lifecycle controls. This implementation is not an
-independent security review or production approval.
+**Protected endpoints now exposed:** MFA disable and recovery-code regeneration both require action-bound step-up challenges, current password and an existing MFA factor. Each operation consumes the challenge and factor atomically, advances the global auth version, invalidates all existing tenant sessions, and returns one replacement session. Recovery-code regeneration returns the new codes once; old codes are invalidated. This implementation is not an independent security review or production approval.
 
 ## Password-recovery semantics — important
 
