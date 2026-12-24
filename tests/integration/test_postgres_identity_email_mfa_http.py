@@ -12,6 +12,8 @@ from app.api import postgres_identity_routes as identity_api
 from app.api import routes as legacy_routes
 from app.main import app
 from app.services.mfa import _totp
+from app.services.postgres_identity import identity_transaction
+from app.services.postgres_identity_runtime import register_company_postgres
 
 IDENTITY_URL = os.getenv("AXIS_TEST_POSTGRES_IDENTITY_URL")
 MFA_KEY = "axis-ci-only-mfa-encryption-key-32"
@@ -93,19 +95,79 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
     assert login.status_code == 200, login.text
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
-    enrolled = client.post("/api/v1/postgres-identity/mfa/enrol", headers=headers)
+    # A valid bearer session without the current password cannot obtain a
+    # challenge, so possession of a stolen session alone cannot enrol MFA.
+    stolen_bearer_attempt = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=headers,
+        json={"action": "mfa.enrol", "password": "wrong-password"},
+    )
+    assert stolen_bearer_attempt.status_code == 401
+
+    # Give the same global identity a second tenant session. MFA activation
+    # must invalidate this session through the global auth_version epoch.
+    second_company = register_company_postgres(
+        IDENTITY_URL, f"AXIS MFA Secondary {suffix[:8]}",
+        f"axis-mfa-secondary-{suffix}@example.invalid",
+        "CI-Only-Secondary-Password-2026!",
+    )
+    with identity_transaction(IDENTITY_URL, tenant_id=second_company["tenant_id"]) as connection:
+        connection.execute(
+            """INSERT INTO axis.identity_memberships (tenant_id,user_id,role)
+               VALUES (%s,%s,'viewer')""",
+            (second_company["tenant_id"], owner["user_id"]),
+        )
+    second_tenant_login = client.post(
+        "/api/v1/postgres-identity/login",
+        json={"email": email, "password": password,
+              "tenant_id": second_company["tenant_id"]},
+    )
+    assert second_tenant_login.status_code == 200, second_tenant_login.text
+    second_tenant_headers = {
+        "Authorization": f"Bearer {second_tenant_login.json()['access_token']}"
+    }
+
+    step_up = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=headers,
+        json={"action": "mfa.enrol", "password": password},
+    )
+    assert step_up.status_code == 200, step_up.text
+    enrolled = client.post(
+        "/api/v1/postgres-identity/mfa/enrol",
+        headers=headers,
+        json={"challenge": step_up.json()["challenge"]},
+    )
     assert enrolled.status_code == 200, enrolled.text
     secret = enrolled.json()["secret"]
     code = _totp(secret, int(__import__("time").time()))
 
+    confirm_step_up = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=headers,
+        json={"action": "mfa.confirm", "password": password},
+    )
+    assert confirm_step_up.status_code == 200, confirm_step_up.text
     confirmed_mfa = client.post(
         "/api/v1/postgres-identity/mfa/confirm",
         headers=headers,
-        json={"code": code},
+        json={"code": code, "challenge": confirm_step_up.json()["challenge"]},
     )
     assert confirmed_mfa.status_code == 200, confirmed_mfa.text
     recovery_codes = confirmed_mfa.json()["recovery_codes"]
     assert len(recovery_codes) == 10
+
+    # Activation invalidates every previous session, including another
+    # tenant's session, and returns a newly rotated session for this caller.
+    old_tenant_session = client.get(
+        "/api/v1/postgres-identity/me", headers=second_tenant_headers
+    )
+    assert old_tenant_session.status_code == 401
+    headers = {
+        "Authorization": f"Bearer {confirmed_mfa.json()['access_token']}"
+    }
+    rotated_session = client.get("/api/v1/postgres-identity/me", headers=headers)
+    assert rotated_session.status_code == 200, rotated_session.text
 
     blocked_without_factor = client.post(
         "/api/v1/postgres-identity/login",
