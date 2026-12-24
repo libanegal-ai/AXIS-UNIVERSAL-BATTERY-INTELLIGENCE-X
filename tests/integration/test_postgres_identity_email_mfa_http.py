@@ -15,6 +15,7 @@ from app.api import postgres_identity_routes as identity_api
 from app.api import routes as legacy_routes
 from app.main import app
 from app.services.identity import IdentityError
+from app.services.postgres_identity_auth import authenticate_postgres
 from app.services.mfa import _totp
 from app.services.postgres_mfa import begin_postgres_mfa
 from app.services.postgres_identity import identity_transaction
@@ -99,6 +100,7 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
     )
     assert login.status_code == 200, login.text
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    principal = authenticate_postgres(IDENTITY_URL, login.json()["access_token"])
 
     # A valid bearer session without the current password cannot obtain a
     # challenge, so possession of a stolen session alone cannot enrol MFA.
@@ -182,9 +184,8 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
         barrier.wait(timeout=10)
         try:
             return begin_postgres_mfa(
-                IDENTITY_URL, authenticate_postgres(
-                    IDENTITY_URL, login.json()["access_token"]
-                ), MFA_KEY, session_token=login.json()["access_token"],
+                IDENTITY_URL, principal, MFA_KEY,
+                session_token=login.json()["access_token"],
                 challenge=step_up.json()["challenge"],
             )
         except IdentityError:
