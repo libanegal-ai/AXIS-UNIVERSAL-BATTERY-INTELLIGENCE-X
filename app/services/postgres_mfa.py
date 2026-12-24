@@ -177,3 +177,86 @@ def consume_postgres_mfa_code(connection, user_id: str, code: str | None, encryp
         (json.dumps(remaining), user_id),
     )
     return True
+
+
+def _rotate_global_session(connection, principal: Principal) -> dict:
+    """Advance the global auth epoch and issue one replacement session."""
+    cursor = connection.execute(
+        """
+        UPDATE axis.identity_users
+        SET auth_version=auth_version+1, updated_at=now()
+        WHERE id=%s AND is_active=TRUE
+        RETURNING auth_version
+        """,
+        (principal.user_id,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        raise IdentityError("Active user account was not found")
+    token = secrets.token_urlsafe(48)
+    now = datetime.now(UTC)
+    connection.execute(
+        """
+        INSERT INTO axis.identity_sessions
+            (token_hash, tenant_id, user_id, expires_at, created_at, auth_version)
+        VALUES (%s,%s,%s,%s,%s,%s)
+        """,
+        (_token_hash(token), principal.tenant_id, principal.user_id,
+         now + timedelta(hours=SESSION_HOURS), now, row["auth_version"]),
+    )
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_in": SESSION_HOURS * 3600,
+        "sessions_invalidated_globally": True,
+    }
+
+
+def disable_postgres_mfa(
+    database_url: str, principal: Principal, *,
+    session_token: str, challenge: str, environment: str = "development",
+) -> dict:
+    """Disable MFA only after a fresh password+factor step-up proof."""
+    with identity_transaction(database_url, tenant_id=principal.tenant_id, environment=environment) as connection:
+        consume_postgres_step_up_challenge(
+            connection, principal=principal, session_token=session_token,
+            challenge=challenge, action="mfa.disable",
+        )
+        cursor = connection.execute(
+            """
+            UPDATE axis.identity_users
+            SET mfa_enabled=FALSE, mfa_secret_ciphertext=NULL,
+                mfa_pending_secret_ciphertext=NULL, mfa_recovery_hashes='[]'::jsonb,
+                updated_at=now()
+            WHERE id=%s AND is_active=TRUE AND mfa_enabled=TRUE
+            """,
+            (principal.user_id,),
+        )
+        if cursor.rowcount != 1:
+            raise IdentityError("MFA could not be disabled")
+        return {"enabled": False, **_rotate_global_session(connection, principal)}
+
+
+def regenerate_postgres_mfa_recovery_codes(
+    database_url: str, principal: Principal, *,
+    session_token: str, challenge: str, environment: str = "development",
+) -> dict:
+    """Replace all recovery codes after a fresh password+factor step-up proof."""
+    with identity_transaction(database_url, tenant_id=principal.tenant_id, environment=environment) as connection:
+        consume_postgres_step_up_challenge(
+            connection, principal=principal, session_token=session_token,
+            challenge=challenge, action="mfa.recovery.regenerate",
+        )
+        recovery_codes = [secrets.token_hex(5).upper() for _ in range(10)]
+        recovery_hashes = [hashlib.sha256(item.encode()).hexdigest() for item in recovery_codes]
+        cursor = connection.execute(
+            """
+            UPDATE axis.identity_users
+            SET mfa_recovery_hashes=%s::jsonb, updated_at=now()
+            WHERE id=%s AND is_active=TRUE AND mfa_enabled=TRUE
+            """,
+            (json.dumps(recovery_hashes), principal.user_id),
+        )
+        if cursor.rowcount != 1:
+            raise IdentityError("Recovery codes could not be regenerated")
+        return {"recovery_codes": recovery_codes, **_rotate_global_session(connection, principal)}
