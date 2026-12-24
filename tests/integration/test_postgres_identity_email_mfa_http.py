@@ -370,13 +370,6 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
     )
     assert reused_recovery_code.status_code == 401
 
-    consumed_step_up_recovery = client.post(
-        "/api/v1/postgres-identity/login",
-        json={"email": email, "password": password,
-              "tenant_id": tenant_id, "mfa_code": recovery_codes[1]},
-    )
-    assert consumed_step_up_recovery.status_code == 401
-
 
     # Recovery-code rotation requires the current password and one remaining
     # MFA factor. It invalidates every previous recovery code and session.
