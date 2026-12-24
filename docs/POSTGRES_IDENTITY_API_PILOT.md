@@ -70,9 +70,11 @@ sensitive MFA operations exposed by this router:
    newly issued session token; it must replace the old token.
 
 The migration adds a forced-RLS challenge table and grants access only through
-the dedicated identity-service role. Step-up issuance is rate-limited through
-the shared Redis-backed limiter. Passwords, MFA codes, recovery codes, raw
-bearer tokens and raw challenges must never be logged.
+the dedicated identity-service role. Step-up issuance and protected operations
+are rate-limited through the shared Redis-backed limiter. Successful and failed
+MFA operations emit secret-free audit events; passwords, MFA codes, recovery
+codes, raw bearer tokens and raw challenges are never written to audit metadata
+or application logs.
 
 **Protected endpoints now exposed:** MFA disable and recovery-code regeneration both require action-bound step-up challenges, current password and an existing MFA factor. Each operation consumes the challenge and factor atomically, advances the global auth version, invalidates all existing tenant sessions, and returns one replacement session. Recovery-code regeneration returns the new codes once; old codes are invalidated. This implementation is not an independent security review or production approval.
 
