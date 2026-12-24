@@ -195,7 +195,7 @@ class PasswordResetConfirmRequest(BaseModel):
 
 
 class MfaStepUpRequest(BaseModel):
-    action: str = Field(pattern=r"^(mfa\\.enrol|mfa\\.confirm|mfa\\.disable|mfa\\.recovery\\.regenerate)$")
+    action: str = Field(pattern=r"^(mfa\.enrol|mfa\.confirm|mfa\.disable|mfa\.recovery\.regenerate)$")
     password: str = Field(min_length=1, max_length=256)
     mfa_code: str | None = Field(default=None, min_length=6, max_length=128)
 
