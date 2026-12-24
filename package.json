@@ -1,0 +1,9 @@
+{
+  "name": "axis-universal-battery-intelligence",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AXIS API service entrypoint for Prisma Compute (Bun). The Python/FastAPI sources remain the reference implementation for local development.",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}
