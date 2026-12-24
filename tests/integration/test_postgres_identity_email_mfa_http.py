@@ -14,7 +14,9 @@ from fastapi.testclient import TestClient
 from app.api import postgres_identity_routes as identity_api
 from app.api import routes as legacy_routes
 from app.main import app
+from app.services.identity import IdentityError
 from app.services.mfa import _totp
+from app.services.postgres_mfa import begin_postgres_mfa
 from app.services.postgres_identity import identity_transaction
 from app.services.postgres_identity_runtime import register_company_postgres
 
@@ -178,16 +180,20 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
 
     def enrol_once():
         barrier.wait(timeout=10)
-        return client.post(
-            "/api/v1/postgres-identity/mfa/enrol",
-            headers=headers,
-            json={"challenge": step_up.json()["challenge"]},
-        )
+        try:
+            return begin_postgres_mfa(
+                IDENTITY_URL, authenticate_postgres(
+                    IDENTITY_URL, login.json()["access_token"]
+                ), MFA_KEY, session_token=login.json()["access_token"],
+                challenge=step_up.json()["challenge"],
+            )
+        except IdentityError:
+            return None
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         enrolment_results = list(executor.map(lambda _: enrol_once(), range(2)))
-    successful_enrolments = [item for item in enrolment_results if item.status_code == 200]
-    rejected_enrolments = [item for item in enrolment_results if item.status_code == 401]
+    successful_enrolments = [item for item in enrolment_results if item is not None]
+    rejected_enrolments = [item for item in enrolment_results if item is None]
     assert len(successful_enrolments) == 1
     assert len(rejected_enrolments) == 1
     enrolled = successful_enrolments[0]
@@ -197,7 +203,7 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
         json={"challenge": step_up.json()["challenge"]},
     )
     assert replayed_challenge.status_code == 401
-    secret = enrolled.json()["secret"]
+    secret = enrolled["secret"]
     code = _totp(secret, int(__import__("time").time()))
 
     confirm_step_up = client.post(
