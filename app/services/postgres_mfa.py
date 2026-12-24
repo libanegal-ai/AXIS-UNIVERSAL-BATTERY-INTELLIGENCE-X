@@ -20,8 +20,8 @@ from cryptography.exceptions import InvalidTag
 from app.services.identity import SESSION_HOURS, IdentityError, Principal, _token_hash
 from app.services.mfa import ISSUER, _decrypt, _encrypt, _totp
 from app.services.postgres_identity import identity_transaction
-from app.services.postgres_step_up import consume_postgres_step_up_challenge
 from app.services.postgres_identity_runtime import _append_audit
+from app.services.postgres_step_up import consume_postgres_step_up_challenge
 
 
 def begin_postgres_mfa(database_url: str, principal: Principal, encryption_key: str | None, *, session_token: str, challenge: str, environment: str = "development") -> dict:
