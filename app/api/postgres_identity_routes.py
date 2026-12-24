@@ -43,7 +43,10 @@ from app.services.postgres_mfa import (
     disable_postgres_mfa,
     regenerate_postgres_mfa_recovery_codes,
 )
-from app.services.postgres_step_up import issue_postgres_step_up_challenge
+from app.services.postgres_step_up import (
+    issue_postgres_step_up_challenge,
+    record_postgres_mfa_failure,
+)
 from app.services.rate_limiting import (
     enforce_account_action_rate_limit,
     enforce_login_rate_limit,
@@ -64,6 +67,25 @@ def _database_url() -> str:
 
 def _environment() -> str:
     return settings.ENVIRONMENT
+
+def _record_mfa_failure(principal, action: str, stage: str) -> None:
+    """Best-effort failure audit; never log credential or challenge material."""
+    try:
+        record_postgres_mfa_failure(
+            _database_url(), principal=principal, action=action,
+            stage=stage, environment=_environment(),
+        )
+    except Exception:
+        logger.warning(
+            "MFA failure audit could not be persisted",
+            extra={
+                "user_id": principal.user_id,
+                "tenant_id": principal.tenant_id,
+                "mfa_action": action,
+                "stage": stage,
+            },
+        )
+
 
 
 def _send_postgres_account_action_email(email: str, token: str, *, purpose: str, tenant_id: str) -> None:
@@ -423,6 +445,7 @@ async def mfa_step_up(
             environment=_environment(),
         )
     except Exception as exc:
+        _record_mfa_failure(principal, "mfa.enrol", "step_up")
         raise _identity_failure(exc) from exc
 
 
@@ -441,6 +464,7 @@ async def enrol_mfa(
             environment=_environment(),
         )
     except Exception as exc:
+        _record_mfa_failure(principal, "mfa.enrol", "operation")
         raise _identity_failure(exc) from exc
 
 
@@ -460,6 +484,7 @@ async def confirm_mfa(
         )
         return {"enabled": True, **result}
     except Exception as exc:
+        _record_mfa_failure(principal, "mfa.confirm", "operation")
         raise _identity_failure(exc) from exc
 
 
@@ -477,6 +502,7 @@ async def disable_mfa(
             challenge=payload.challenge, environment=_environment(),
         )
     except Exception as exc:
+        _record_mfa_failure(principal, "mfa.disable", "operation")
         raise _identity_failure(exc) from exc
 
 
@@ -494,6 +520,7 @@ async def regenerate_mfa_recovery_codes(
             challenge=payload.challenge, environment=_environment(),
         )
     except Exception as exc:
+        _record_mfa_failure(principal, "mfa.recovery.regenerate", "operation")
         raise _identity_failure(exc) from exc
 
 
