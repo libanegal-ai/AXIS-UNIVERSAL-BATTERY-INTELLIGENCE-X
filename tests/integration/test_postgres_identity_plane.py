@@ -30,6 +30,7 @@ from app.services.postgres_memberships import (
     create_postgres_invitation,
 )
 from app.services.postgres_mfa import begin_postgres_mfa, confirm_postgres_mfa
+from app.services.postgres_step_up import issue_postgres_step_up_challenge
 
 IDENTITY_URL = os.getenv("AXIS_TEST_POSTGRES_IDENTITY_URL")
 TENANT_APP_URL = os.getenv("AXIS_TEST_POSTGRES_URL")
@@ -139,14 +140,29 @@ def test_tenant_application_role_cannot_read_global_identity_tables():
 def test_live_mfa_totp_replay_and_recovery_code_are_rejected_without_new_sessions():
     account = _register("mfa")
     principal = authenticate_postgres(IDENTITY_URL, account["access_token"])
-    enrollment = begin_postgres_mfa(IDENTITY_URL, principal, MFA_KEY)
+    step_up_enrol = issue_postgres_step_up_challenge(
+        IDENTITY_URL, principal=principal, session_token=account["access_token"],
+        password="CI-Only-Strong-Password-2026!", action="mfa.enrol",
+        mfa_code=None, encryption_key=MFA_KEY,
+    )
+    enrollment = begin_postgres_mfa(
+        IDENTITY_URL, principal, MFA_KEY,
+        session_token=account["access_token"], challenge=step_up_enrol["challenge"],
+    )
     # Pin the enrollment code to a known TOTP time-step so the replay
     # assertion remains deterministic even if the test crosses a 30-second edge.
     enrollment_counter = int(time.time() // 30)
     enrollment_code = _totp(enrollment["secret"], enrollment_counter * 30)
-    recovery_codes = confirm_postgres_mfa(
-        IDENTITY_URL, principal, enrollment_code, MFA_KEY
+    step_up_confirm = issue_postgres_step_up_challenge(
+        IDENTITY_URL, principal=principal, session_token=account["access_token"],
+        password="CI-Only-Strong-Password-2026!", action="mfa.confirm",
+        mfa_code=None, encryption_key=MFA_KEY,
     )
+    confirmation = confirm_postgres_mfa(
+        IDENTITY_URL, principal, enrollment_code, MFA_KEY,
+        session_token=account["access_token"], challenge=step_up_confirm["challenge"],
+    )
+    recovery_codes = confirmation["recovery_codes"]
     assert len(recovery_codes) == 10
 
     def session_count() -> int:
