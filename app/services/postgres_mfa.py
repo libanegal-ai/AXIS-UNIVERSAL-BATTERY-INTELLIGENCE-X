@@ -12,6 +12,7 @@ import hmac
 import json
 import secrets
 import time
+from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
 from cryptography.exceptions import InvalidTag
@@ -89,7 +90,7 @@ def confirm_postgres_mfa(database_url: str, principal: Principal, code: str, enc
             UPDATE axis.identity_users
             SET mfa_secret_ciphertext=%s, mfa_pending_secret_ciphertext=NULL,
                 mfa_enabled=TRUE, mfa_recovery_hashes=%s::jsonb,
-                mfa_last_counter=%s, auth_version=auth_version+1, updated_at=now()
+                mfa_last_counter=GREATEST(mfa_last_counter,%s), auth_version=auth_version+1, updated_at=now()
             WHERE id=%s
             RETURNING auth_version
             """,
@@ -103,7 +104,6 @@ def confirm_postgres_mfa(database_url: str, principal: Principal, code: str, enc
         # Incrementing the global auth_version invalidates every pre-existing
         # session across tenants. Issue a replacement only for this caller.
         new_token = secrets.token_urlsafe(48)
-        from datetime import UTC, datetime, timedelta
         now = datetime.now(UTC)
         connection.execute(
             """
