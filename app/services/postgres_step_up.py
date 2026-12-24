@@ -262,3 +262,24 @@ def consume_postgres_step_up_challenge(
     ).rowcount
     if consumed != 1:
         raise IdentityError("Step-up challenge is invalid, expired or already used")
+
+
+def record_postgres_mfa_failure(
+    database_url: str,
+    *,
+    principal: Principal,
+    action: str,
+    stage: str,
+    environment: str = "development",
+) -> None:
+    """Persist a secret-free audit event after a failed MFA operation."""
+    if action not in _ALLOWED_ACTIONS or stage not in {"step_up", "operation"}:
+        raise IdentityError("Unsupported MFA audit event")
+    audit_action = f"identity.{action.replace('.', '_')}_{stage}_failed"
+    with identity_transaction(
+        database_url, tenant_id=principal.tenant_id, environment=environment
+    ) as connection:
+        _append_audit(
+            connection, tenant_id=principal.tenant_id,
+            actor_user_id=principal.user_id, action=audit_action,
+        )
