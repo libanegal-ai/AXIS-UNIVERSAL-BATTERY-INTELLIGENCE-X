@@ -160,6 +160,16 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
             challenge=revoked_session_challenge["challenge"],
         )
 
+    other_same_tenant_login = client.post(
+        "/api/v1/postgres-identity/login",
+        json={"email": email, "password": password, "tenant_id": tenant_id},
+    )
+    assert other_same_tenant_login.status_code == 200
+    other_same_tenant_token = other_same_tenant_login.json()["access_token"]
+    other_same_tenant_principal = authenticate_postgres(
+        IDENTITY_URL, other_same_tenant_token
+    )
+
     expired_step_up = client.post(
         "/api/v1/postgres-identity/mfa/step-up",
         headers=headers,
@@ -193,8 +203,8 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
     # The challenge is bound to both its action, tenant and exact session.
     with pytest.raises(IdentityError, match="Step-up challenge"):
         begin_postgres_mfa(
-            IDENTITY_URL, same_tenant_principal, MFA_KEY,
-            session_token=same_tenant_token,
+            IDENTITY_URL, other_same_tenant_principal, MFA_KEY,
+            session_token=other_same_tenant_token,
             challenge=step_up.json()["challenge"],
         )
     wrong_action = client.post(
