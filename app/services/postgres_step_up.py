@@ -172,6 +172,19 @@ def consume_postgres_step_up_challenge(
     if action not in _ALLOWED_ACTIONS or not challenge or len(challenge) > 256:
         raise IdentityError("Step-up challenge is invalid or expired")
     session_hash = _token_hash(session_token)
+    # Keep lock ordering consistent with challenge issuance: global user first,
+    # then session, then challenge. This avoids a user/challenge lock inversion.
+    user = connection.execute(
+        """
+        SELECT mfa_enabled, mfa_secret_ciphertext, mfa_pending_secret_ciphertext,
+               mfa_recovery_hashes, mfa_last_counter, is_active
+        FROM axis.identity_users WHERE id=%s FOR UPDATE
+        """,
+        (principal.user_id,),
+    ).fetchone()
+    if not user or not user["is_active"]:
+        raise IdentityError("Session is invalid or expired")
+
     active_session = connection.execute(
         """
         SELECT 1
@@ -200,15 +213,7 @@ def consume_postgres_step_up_challenge(
     if not row:
         raise IdentityError("Step-up challenge is invalid, expired or already used")
 
-    user = connection.execute(
-        """
-        SELECT mfa_enabled, mfa_secret_ciphertext, mfa_pending_secret_ciphertext,
-               mfa_recovery_hashes, mfa_last_counter, is_active
-        FROM axis.identity_users WHERE id=%s FOR UPDATE
-        """,
-        (principal.user_id,),
-    ).fetchone()
-    if not user or not user["is_active"] or not hmac.compare_digest(
+    if not hmac.compare_digest(
         _mfa_state_hash(user), row["mfa_state_hash"]
     ):
         raise IdentityError("MFA state changed; request a new step-up challenge")
