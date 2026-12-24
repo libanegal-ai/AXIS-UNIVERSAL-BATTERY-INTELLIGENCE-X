@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS axis.identity_step_up_challenges (
     tenant_id UUID NOT NULL,
     user_id UUID NOT NULL,
     session_hash CHAR(64) NOT NULL,
-    action TEXT NOT NULL CHECK (action IN ('mfa.enrol','mfa.confirm')),
+    action TEXT NOT NULL CHECK (action IN ('mfa.enrol','mfa.confirm','mfa.disable','mfa.recovery.regenerate')),
     factor_kind TEXT CHECK (factor_kind IN ('totp','recovery') OR factor_kind IS NULL),
     factor_value TEXT,
     mfa_state_hash CHAR(64) NOT NULL,
