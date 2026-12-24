@@ -37,7 +37,12 @@ from app.services.postgres_memberships import (
     revoke_postgres_member,
     update_postgres_member_role,
 )
-from app.services.postgres_mfa import (\n    begin_postgres_mfa, confirm_postgres_mfa, disable_postgres_mfa,\n    regenerate_postgres_mfa_recovery_codes,\n)
+from app.services.postgres_mfa import (
+    begin_postgres_mfa,
+    confirm_postgres_mfa,
+    disable_postgres_mfa,
+    regenerate_postgres_mfa_recovery_codes,
+)
 from app.services.postgres_step_up import issue_postgres_step_up_challenge
 from app.services.rate_limiting import (
     enforce_account_action_rate_limit,
@@ -190,7 +195,7 @@ class PasswordResetConfirmRequest(BaseModel):
 
 
 class MfaStepUpRequest(BaseModel):
-    action: str = Field(pattern=r"^(mfa\.enrol|mfa\.confirm)$")
+    action: str = Field(pattern=r"^(mfa\\.enrol|mfa\\.confirm|mfa\\.disable|mfa\\.recovery\\.regenerate)$")
     password: str = Field(min_length=1, max_length=256)
     mfa_code: str | None = Field(default=None, min_length=6, max_length=128)
 
