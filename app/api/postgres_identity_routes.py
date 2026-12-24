@@ -76,7 +76,7 @@ def _record_mfa_failure(principal, action: str, stage: str) -> None:
             _database_url(), principal=principal, action=action,
             stage=stage, environment=_environment(),
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - audit failure must not mask the auth failure.
         logger.warning(
             "MFA failure audit could not be persisted",
             extra={
