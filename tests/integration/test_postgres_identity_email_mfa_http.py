@@ -414,6 +414,41 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
         json={"action": "mfa.disable", "password": password},
     )
     assert missing_disable_factor.status_code == 401
+    invalid_disable_factor = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=rotated_headers,
+        json={
+            "action": "mfa.disable", "password": password,
+            "mfa_code": "INVALID-RECOVERY-CODE",
+        },
+    )
+    assert invalid_disable_factor.status_code == 401
+
+    stale_disable_step_up = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=rotated_headers,
+        json={
+            "action": "mfa.disable", "password": password,
+            "mfa_code": new_recovery_codes[0],
+        },
+    )
+    assert stale_disable_step_up.status_code == 200
+    with identity_transaction(IDENTITY_URL, tenant_id=tenant_id) as connection:
+        connection.execute(
+            """UPDATE axis.identity_users
+               SET mfa_last_counter=mfa_last_counter+1
+               WHERE id=%s""",
+            (owner["user_id"],),
+        )
+    stale_disable = client.post(
+        "/api/v1/postgres-identity/mfa/disable",
+        headers=rotated_headers,
+        json={"challenge": stale_disable_step_up.json()["challenge"]},
+    )
+    assert stale_disable.status_code == 401
+
+    # The stale challenge did not consume the recovery code; a new challenge
+    # bound to the current MFA state can use it exactly once.
     disable_step_up = client.post(
         "/api/v1/postgres-identity/mfa/step-up",
         headers=rotated_headers,
