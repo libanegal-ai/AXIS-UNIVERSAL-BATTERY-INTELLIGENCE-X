@@ -18,6 +18,8 @@ from app.services.identity import IdentityError
 from app.services.postgres_identity_auth import authenticate_postgres
 from app.services.mfa import _totp
 from app.services.postgres_mfa import begin_postgres_mfa
+from app.services.postgres_step_up import issue_postgres_step_up_challenge
+from app.services.postgres_identity_auth import revoke_postgres_session
 from app.services.postgres_identity import identity_transaction
 from app.services.postgres_identity_runtime import register_company_postgres
 
@@ -133,6 +135,30 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
     second_tenant_headers = {
         "Authorization": f"Bearer {second_tenant_login.json()['access_token']}"
     }
+    same_tenant_login = client.post(
+        "/api/v1/postgres-identity/login",
+        json={"email": email, "password": password, "tenant_id": tenant_id},
+    )
+    assert same_tenant_login.status_code == 200, same_tenant_login.text
+    same_tenant_token = same_tenant_login.json()["access_token"]
+    same_tenant_principal = authenticate_postgres(IDENTITY_URL, same_tenant_token)
+
+    # A challenge tied to a subsequently revoked session must not authorize
+    # the protected operation.
+    revoked_session_challenge = issue_postgres_step_up_challenge(
+        IDENTITY_URL, principal=same_tenant_principal,
+        session_token=same_tenant_token, password=password,
+        action="mfa.enrol", mfa_code=None, encryption_key=MFA_KEY,
+    )
+    assert revoke_postgres_session(
+        IDENTITY_URL, same_tenant_token, tenant_id=tenant_id
+    )
+    with pytest.raises(IdentityError, match="Session is invalid or expired"):
+        begin_postgres_mfa(
+            IDENTITY_URL, same_tenant_principal, MFA_KEY,
+            session_token=same_tenant_token,
+            challenge=revoked_session_challenge["challenge"],
+        )
 
     expired_step_up = client.post(
         "/api/v1/postgres-identity/mfa/step-up",
@@ -164,7 +190,13 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
     )
     assert step_up.status_code == 200, step_up.text
 
-    # The challenge is bound to both its action and the originating tenant/session.
+    # The challenge is bound to both its action, tenant and exact session.
+    with pytest.raises(IdentityError, match="Step-up challenge"):
+        begin_postgres_mfa(
+            IDENTITY_URL, same_tenant_principal, MFA_KEY,
+            session_token=same_tenant_token,
+            challenge=step_up.json()["challenge"],
+        )
     wrong_action = client.post(
         "/api/v1/postgres-identity/mfa/confirm",
         headers=headers,
