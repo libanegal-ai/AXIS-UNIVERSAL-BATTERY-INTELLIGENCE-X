@@ -84,7 +84,7 @@ def confirm_postgres_mfa(database_url: str, principal: Principal, code: str, enc
         )
         if matched_counter is None:
             raise IdentityError("Authenticator code is invalid")
-        recovery_codes = [secrets.token_hex(5).upper() for _ in range(10)]
+        recovery_codes = [secrets.token_hex(16).upper() for _ in range(10)]
         recovery_hashes = [hashlib.sha256(item.encode()).hexdigest() for item in recovery_codes]
         cursor = connection.execute(
             """
@@ -249,7 +249,7 @@ def regenerate_postgres_mfa_recovery_codes(
             connection, principal=principal, session_token=session_token,
             challenge=challenge, action="mfa.recovery.regenerate",
         )
-        recovery_codes = [secrets.token_hex(5).upper() for _ in range(10)]
+        recovery_codes = [secrets.token_hex(16).upper() for _ in range(10)]
         recovery_hashes = [hashlib.sha256(item.encode()).hexdigest() for item in recovery_codes]
         cursor = connection.execute(
             """
