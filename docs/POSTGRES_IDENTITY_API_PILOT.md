@@ -49,11 +49,11 @@ legacy identity API or a production identity product.
 
 ## MFA step-up implementation boundary
 
-The opt-in PostgreSQL pilot now implements a challenge flow for the two MFA
-operations currently exposed by this router:
+The opt-in PostgreSQL pilot now implements a challenge flow for all four
+sensitive MFA operations exposed by this router:
 
 1. The authenticated client requests a challenge for the exact action
-   (`mfa.enrol` or `mfa.confirm`) and supplies the current password.
+   (`mfa.enrol`, `mfa.confirm`, `mfa.disable` or `mfa.recovery.regenerate`) and supplies the current password.
 2. If MFA is already enabled, the client must also supply a fresh TOTP or an
    unused recovery code. The factor reference is stored in the challenge; the
    factor itself is consumed only with the protected operation.
