@@ -18,8 +18,8 @@ from app.services.identity import IdentityError
 from app.services.mfa import _totp
 from app.services.postgres_identity import identity_transaction
 from app.services.postgres_identity_auth import authenticate_postgres, revoke_postgres_session
-from app.services.postgres_mfa import begin_postgres_mfa
 from app.services.postgres_identity_runtime import register_company_postgres
+from app.services.postgres_mfa import begin_postgres_mfa
 from app.services.postgres_step_up import issue_postgres_step_up_challenge
 
 IDENTITY_URL = os.getenv("AXIS_TEST_POSTGRES_IDENTITY_URL")
