@@ -1,8 +1,11 @@
 """Live PostgreSQL HTTP coverage for email verification and MFA."""
 from __future__ import annotations
 
+import hashlib
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
@@ -127,6 +130,29 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
         "Authorization": f"Bearer {second_tenant_login.json()['access_token']}"
     }
 
+    expired_step_up = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=headers,
+        json={"action": "mfa.enrol", "password": password},
+    )
+    assert expired_step_up.status_code == 200, expired_step_up.text
+    expired_hash = hashlib.sha256(
+        expired_step_up.json()["challenge"].encode()
+    ).hexdigest()
+    with identity_transaction(IDENTITY_URL, tenant_id=tenant_id) as connection:
+        connection.execute(
+            """UPDATE axis.identity_step_up_challenges
+               SET expires_at=now()-interval '1 second'
+               WHERE challenge_hash=%s""",
+            (expired_hash,),
+        )
+    expired_attempt = client.post(
+        "/api/v1/postgres-identity/mfa/enrol",
+        headers=headers,
+        json={"challenge": expired_step_up.json()["challenge"]},
+    )
+    assert expired_attempt.status_code == 401
+
     step_up = client.post(
         "/api/v1/postgres-identity/mfa/step-up",
         headers=headers,
@@ -148,12 +174,23 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
     )
     assert wrong_tenant.status_code == 401
 
-    enrolled = client.post(
-        "/api/v1/postgres-identity/mfa/enrol",
-        headers=headers,
-        json={"challenge": step_up.json()["challenge"]},
-    )
-    assert enrolled.status_code == 200, enrolled.text
+    barrier = Barrier(2)
+
+    def enrol_once():
+        barrier.wait(timeout=10)
+        return client.post(
+            "/api/v1/postgres-identity/mfa/enrol",
+            headers=headers,
+            json={"challenge": step_up.json()["challenge"]},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        enrolment_results = list(executor.map(lambda _: enrol_once(), range(2)))
+    successful_enrolments = [item for item in enrolment_results if item.status_code == 200]
+    rejected_enrolments = [item for item in enrolment_results if item.status_code == 401]
+    assert len(successful_enrolments) == 1
+    assert len(rejected_enrolments) == 1
+    enrolled = successful_enrolments[0]
     replayed_challenge = client.post(
         "/api/v1/postgres-identity/mfa/enrol",
         headers=headers,
