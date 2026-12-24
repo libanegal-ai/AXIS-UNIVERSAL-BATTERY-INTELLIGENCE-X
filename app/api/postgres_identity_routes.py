@@ -68,6 +68,7 @@ def _database_url() -> str:
 def _environment() -> str:
     return settings.ENVIRONMENT
 
+
 def _record_mfa_failure(principal, action: str, stage: str) -> None:
     """Best-effort failure audit; never log credential or challenge material."""
     try:
@@ -445,7 +446,7 @@ async def mfa_step_up(
             environment=_environment(),
         )
     except Exception as exc:
-        _record_mfa_failure(principal, "mfa.enrol", "step_up")
+        _record_mfa_failure(principal, payload.action, "step_up")
         raise _identity_failure(exc) from exc
 
 
