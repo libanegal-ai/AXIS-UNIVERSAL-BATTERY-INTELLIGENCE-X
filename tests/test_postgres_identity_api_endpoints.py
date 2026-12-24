@@ -214,52 +214,93 @@ def test_password_recovery_http_routes_are_tenant_bound_and_rate_limited(monkeyp
     ]
 
 
-def test_mfa_and_revoke_all_http_routes_dispatch_with_principal_and_key(monkeypatch):
+def test_mfa_step_up_and_session_lifecycle_http_dispatch(monkeypatch):
     client = _client(monkeypatch)
-    calls = {"limits": [], "begin": [], "confirm": [], "revoke_all": []}
+    calls = {"limits": [], "step_up": [], "begin": [], "confirm": [], "revoke_all": []}
 
     async def rate_limit(request, user_id, action):
         calls["limits"].append((user_id, action))
 
     monkeypatch.setattr(api, "enforce_mfa_rate_limit", rate_limit)
-    monkeypatch.setattr(api, "begin_postgres_mfa",
-                        lambda database_url, principal, key, **kw: (
-                            calls["begin"].append((database_url, principal, key, kw))
-                            or {"secret": "synthetic-secret", "otpauth_uri": "otpauth://test"}
-                        ))
-    monkeypatch.setattr(api, "confirm_postgres_mfa",
-                        lambda database_url, principal, code, key, **kw: (
-                            calls["confirm"].append(
-                                (database_url, principal, code, key, kw)
-                            ) or ["one-time-recovery-code"]
-                        ))
-    monkeypatch.setattr(api, "revoke_all_postgres_sessions",
-                        lambda database_url, *, principal, environment: (
-                            calls["revoke_all"].append(
-                                (database_url, principal, environment)
-                            ) or 3
-                        ))
+
+    def issue_step_up(database_url, **kwargs):
+        calls["step_up"].append((database_url, kwargs))
+        return {"challenge": "c" * 48, "action": kwargs["action"], "expires_in": 300}
+
+    monkeypatch.setattr(api, "issue_postgres_step_up_challenge", issue_step_up)
+    monkeypatch.setattr(
+        api, "begin_postgres_mfa",
+        lambda database_url, principal, key, **kw: (
+            calls["begin"].append((database_url, principal, key, kw))
+            or {"secret": "synthetic-secret", "otpauth_uri": "otpauth://test"}
+        ),
+    )
+    monkeypatch.setattr(
+        api, "confirm_postgres_mfa",
+        lambda database_url, principal, code, key, **kw: (
+            calls["confirm"].append((database_url, principal, code, key, kw))
+            or {
+                "recovery_codes": ["one-time-recovery-code"],
+                "access_token": "rotated-session",
+                "token_type": "bearer",
+                "expires_in": 3600,
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        api, "revoke_all_postgres_sessions",
+        lambda database_url, *, principal, environment: (
+            calls["revoke_all"].append((database_url, principal, environment)) or 3
+        ),
+    )
 
     headers = {"Authorization": "Bearer test-session"}
-    enrolled = client.post("/api/v1/postgres-identity/mfa/enrol", headers=headers)
+    step_up = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=headers,
+        json={"action": "mfa.enrol", "password": "current-password"},
+    )
+    assert step_up.status_code == 200
+    assert step_up.json()["challenge"] == "c" * 48
+    assert calls["step_up"][0][1]["session_token"] == "test-session"
+    assert calls["step_up"][0][1]["action"] == "mfa.enrol"
+
+    enrolled = client.post(
+        "/api/v1/postgres-identity/mfa/enrol",
+        headers=headers,
+        json={"challenge": "c" * 48},
+    )
     assert enrolled.status_code == 200
     assert enrolled.json()["secret"] == "synthetic-secret"
     assert calls["begin"][0][2] == "x" * 40
+    assert calls["begin"][0][3]["session_token"] == "test-session"
+    assert calls["begin"][0][3]["challenge"] == "c" * 48
 
+    confirm_step_up = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=headers,
+        json={"action": "mfa.confirm", "password": "current-password"},
+    )
+    assert confirm_step_up.status_code == 200
     confirmed = client.post(
         "/api/v1/postgres-identity/mfa/confirm",
         headers=headers,
-        json={"code": "123456"},
+        json={"code": "123456", "challenge": "c" * 48},
     )
     assert confirmed.status_code == 200
     assert confirmed.json() == {
         "enabled": True,
         "recovery_codes": ["one-time-recovery-code"],
+        "access_token": "rotated-session",
+        "token_type": "bearer",
+        "expires_in": 3600,
     }
     assert calls["confirm"][0][2:4] == ("123456", "x" * 40)
+    assert calls["confirm"][0][4]["session_token"] == "test-session"
 
-    revoked = client.post("/api/v1/postgres-identity/sessions/revoke-all",
-                          headers=headers)
+    revoked = client.post(
+        "/api/v1/postgres-identity/sessions/revoke-all", headers=headers
+    )
     assert revoked.status_code == 200
     assert revoked.json() == {
         "revoked_sessions": 3,
@@ -267,7 +308,8 @@ def test_mfa_and_revoke_all_http_routes_dispatch_with_principal_and_key(monkeypa
     }
     assert calls["revoke_all"][0][1:] == (_principal(), "test")
     assert calls["limits"] == [
-        ("user-1", "postgres_enrol"), ("user-1", "postgres_confirm"),
+        ("user-1", "step_up"), ("user-1", "postgres_enrol"),
+        ("user-1", "step_up"), ("user-1", "postgres_confirm"),
     ]
 
 
