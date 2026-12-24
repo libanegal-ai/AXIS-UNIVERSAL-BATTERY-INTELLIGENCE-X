@@ -31,6 +31,8 @@ class Connection:
         self.calls.append((query, params))
         if "SELECT mfa_pending_secret_ciphertext" in query or "SELECT mfa_enabled" in query:
             return Cursor(self.row)
+        if "RETURNING auth_version" in query:
+            return Cursor({"auth_version": 1})
         return Cursor(rowcount=1)
 
 
@@ -48,7 +50,11 @@ def principal():
 def test_begin_mfa_persists_only_encrypted_pending_secret(monkeypatch):
     connection = Connection()
     install(monkeypatch, connection)
-    result = postgres_mfa.begin_postgres_mfa("postgresql://unused", principal(), KEY)
+    monkeypatch.setattr(postgres_mfa, "consume_postgres_step_up_challenge", lambda *args, **kwargs: None)
+    result = postgres_mfa.begin_postgres_mfa(
+        "postgresql://unused", principal(), KEY,
+        session_token="test-session", challenge="c" * 48,
+    )
     assert result["secret"] not in connection.calls[0][1][0]
     assert result["otpauth_uri"].startswith("otpauth://totp/")
     assert "mfa_pending_secret_ciphertext" in connection.calls[0][0]
@@ -58,13 +64,17 @@ def test_confirm_mfa_returns_recovery_codes_and_enables_mfa(monkeypatch):
     secret = "JBSWY3DPEHPK3PXP"
     connection = Connection({"mfa_pending_secret_ciphertext": _encrypt(secret, KEY)})
     install(monkeypatch, connection)
-    codes = postgres_mfa.confirm_postgres_mfa(
-        "postgresql://unused", principal(), _totp(secret), KEY
+    monkeypatch.setattr(postgres_mfa, "consume_postgres_step_up_challenge", lambda *args, **kwargs: None)
+    result = postgres_mfa.confirm_postgres_mfa(
+        "postgresql://unused", principal(), _totp(secret), KEY,
+        session_token="test-session", challenge="c" * 48,
     )
+    codes = result["recovery_codes"]
     assert len(codes) == 10
     assert len(set(codes)) == 10
-    query, params = connection.calls[-1]
+    query, params = next(item for item in connection.calls if "mfa_enabled=TRUE" in item[0])
     assert "mfa_enabled=TRUE" in query
+    assert all(len(code) == 32 for code in codes)
     assert params[1] == __import__("json").dumps(
         [hashlib.sha256(code.encode()).hexdigest() for code in codes]
     )
@@ -73,8 +83,12 @@ def test_confirm_mfa_returns_recovery_codes_and_enables_mfa(monkeypatch):
 def test_confirm_rejects_invalid_code(monkeypatch):
     connection = Connection({"mfa_pending_secret_ciphertext": _encrypt("JBSWY3DPEHPK3PXP", KEY)})
     install(monkeypatch, connection)
+    monkeypatch.setattr(postgres_mfa, "consume_postgres_step_up_challenge", lambda *args, **kwargs: None)
     with pytest.raises(IdentityError, match="Authenticator code is invalid"):
-        postgres_mfa.confirm_postgres_mfa("postgresql://unused", principal(), "000000", KEY)
+        postgres_mfa.confirm_postgres_mfa(
+            "postgresql://unused", principal(), "000000", KEY,
+            session_token="test-session", challenge="c" * 48,
+        )
 
 
 def test_consume_totp_updates_replay_counter():
