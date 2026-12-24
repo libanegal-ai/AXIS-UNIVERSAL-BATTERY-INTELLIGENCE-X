@@ -38,6 +38,7 @@ from app.services.postgres_memberships import (
     update_postgres_member_role,
 )
 from app.services.postgres_mfa import begin_postgres_mfa, confirm_postgres_mfa
+from app.services.postgres_step_up import issue_postgres_step_up_challenge
 from app.services.rate_limiting import (
     enforce_account_action_rate_limit,
     enforce_login_rate_limit,
@@ -188,8 +189,19 @@ class PasswordResetConfirmRequest(BaseModel):
     new_password: str = Field(min_length=12, max_length=256)
 
 
+class MfaStepUpRequest(BaseModel):
+    action: str = Field(pattern=r"^(mfa\\.enrol|mfa\\.confirm)$")
+    password: str = Field(min_length=1, max_length=256)
+    mfa_code: str | None = Field(default=None, min_length=6, max_length=128)
+
+
+class MfaEnrolRequest(BaseModel):
+    challenge: str = Field(min_length=32, max_length=256)
+
+
 class MfaConfirmRequest(BaseModel):
     code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+    challenge: str = Field(min_length=32, max_length=256)
 
 
 @router.post("/register-company", status_code=201)
@@ -386,15 +398,37 @@ async def confirm_password_reset(payload: PasswordResetConfirmRequest, request: 
     return {"password_reset": True, "sessions_invalidated_globally": True}
 
 
-@router.post("/mfa/enrol")
-async def enrol_mfa(
-    request: Request, authorization: Annotated[str | None, Header()] = None,
+@router.post("/mfa/step-up")
+async def mfa_step_up(
+    payload: MfaStepUpRequest, request: Request,
+    authorization: Annotated[str | None, Header()] = None,
 ):
     principal = _principal(authorization)
+    token = _bearer_token(authorization)
+    await enforce_mfa_rate_limit(request, principal.user_id, "step_up")
+    try:
+        return issue_postgres_step_up_challenge(
+            _database_url(), principal=principal, session_token=token,
+            password=payload.password, action=payload.action,
+            mfa_code=payload.mfa_code, encryption_key=_mfa_key(),
+            environment=_environment(),
+        )
+    except Exception as exc:
+        raise _identity_failure(exc) from exc
+
+
+@router.post("/mfa/enrol")
+async def enrol_mfa(
+    payload: MfaEnrolRequest, request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+):
+    principal = _principal(authorization)
+    token = _bearer_token(authorization)
     await enforce_mfa_rate_limit(request, principal.user_id, "postgres_enrol")
     try:
         return begin_postgres_mfa(
             _database_url(), principal, _mfa_key(),
+            session_token=token, challenge=payload.challenge,
             environment=_environment(),
         )
     except Exception as exc:
@@ -407,13 +441,15 @@ async def confirm_mfa(
     authorization: Annotated[str | None, Header()] = None,
 ):
     principal = _principal(authorization)
+    token = _bearer_token(authorization)
     await enforce_mfa_rate_limit(request, principal.user_id, "postgres_confirm")
     try:
-        codes = confirm_postgres_mfa(
+        result = confirm_postgres_mfa(
             _database_url(), principal, payload.code, _mfa_key(),
+            session_token=token, challenge=payload.challenge,
             environment=_environment(),
         )
-        return {"enabled": True, "recovery_codes": codes}
+        return {"enabled": True, **result}
     except Exception as exc:
         raise _identity_failure(exc) from exc
 
