@@ -37,7 +37,7 @@ from app.services.postgres_memberships import (
     revoke_postgres_member,
     update_postgres_member_role,
 )
-from app.services.postgres_mfa import begin_postgres_mfa, confirm_postgres_mfa
+from app.services.postgres_mfa import (\n    begin_postgres_mfa, confirm_postgres_mfa, disable_postgres_mfa,\n    regenerate_postgres_mfa_recovery_codes,\n)
 from app.services.postgres_step_up import issue_postgres_step_up_challenge
 from app.services.rate_limiting import (
     enforce_account_action_rate_limit,
@@ -202,6 +202,10 @@ class MfaEnrolRequest(BaseModel):
 class MfaConfirmRequest(BaseModel):
     code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
     challenge: str = Field(min_length=32, max_length=256)
+
+class MfaChallengeRequest(BaseModel):
+    challenge: str = Field(min_length=32, max_length=256)
+
 
 
 @router.post("/register-company", status_code=201)
@@ -450,6 +454,40 @@ async def confirm_mfa(
             environment=_environment(),
         )
         return {"enabled": True, **result}
+    except Exception as exc:
+        raise _identity_failure(exc) from exc
+
+
+@router.post("/mfa/disable")
+async def disable_mfa(
+    payload: MfaChallengeRequest, request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+):
+    principal = _principal(authorization)
+    token = _bearer_token(authorization)
+    await enforce_mfa_rate_limit(request, principal.user_id, "disable")
+    try:
+        return disable_postgres_mfa(
+            _database_url(), principal, session_token=token,
+            challenge=payload.challenge, environment=_environment(),
+        )
+    except Exception as exc:
+        raise _identity_failure(exc) from exc
+
+
+@router.post("/mfa/recovery-codes/regenerate")
+async def regenerate_mfa_recovery_codes(
+    payload: MfaChallengeRequest, request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+):
+    principal = _principal(authorization)
+    token = _bearer_token(authorization)
+    await enforce_mfa_rate_limit(request, principal.user_id, "recovery_regenerate")
+    try:
+        return regenerate_postgres_mfa_recovery_codes(
+            _database_url(), principal, session_token=token,
+            challenge=payload.challenge, environment=_environment(),
+        )
     except Exception as exc:
         raise _identity_failure(exc) from exc
 
