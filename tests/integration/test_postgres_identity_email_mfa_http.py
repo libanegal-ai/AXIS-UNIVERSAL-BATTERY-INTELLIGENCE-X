@@ -336,3 +336,79 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
               "tenant_id": tenant_id, "mfa_code": recovery_codes[1]},
     )
     assert consumed_step_up_recovery.status_code == 401
+
+
+    # Recovery-code rotation requires the current password and one remaining
+    # MFA factor. It invalidates every previous recovery code and session.
+    recovery_rotation_step_up = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=headers,
+        json={
+            "action": "mfa.recovery.regenerate", "password": password,
+            "mfa_code": recovery_codes[3],
+        },
+    )
+    assert recovery_rotation_step_up.status_code == 200, recovery_rotation_step_up.text
+    recovery_rotation = client.post(
+        "/api/v1/postgres-identity/mfa/recovery-codes/regenerate",
+        headers=headers,
+        json={"challenge": recovery_rotation_step_up.json()["challenge"]},
+    )
+    assert recovery_rotation.status_code == 200, recovery_rotation.text
+    new_recovery_codes = recovery_rotation.json()["recovery_codes"]
+    assert len(new_recovery_codes) == 10
+    assert len(set(new_recovery_codes)) == 10
+    rotated_headers = {
+        "Authorization": f"Bearer {recovery_rotation.json()['access_token']}"
+    }
+    old_session_after_recovery_rotation = client.get(
+        "/api/v1/postgres-identity/me", headers=headers
+    )
+    assert old_session_after_recovery_rotation.status_code == 401
+    old_recovery_after_rotation = client.post(
+        "/api/v1/postgres-identity/login",
+        json={"email": email, "password": password,
+              "tenant_id": tenant_id, "mfa_code": recovery_codes[2]},
+    )
+    assert old_recovery_after_rotation.status_code == 401
+
+    # Disabling MFA also requires a fresh second factor and globally rotates
+    # the session epoch; the returned token is the sole surviving session.
+    missing_disable_factor = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=rotated_headers,
+        json={"action": "mfa.disable", "password": password},
+    )
+    assert missing_disable_factor.status_code == 401
+    disable_step_up = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=rotated_headers,
+        json={
+            "action": "mfa.disable", "password": password,
+            "mfa_code": new_recovery_codes[0],
+        },
+    )
+    assert disable_step_up.status_code == 200, disable_step_up.text
+    disabled = client.post(
+        "/api/v1/postgres-identity/mfa/disable",
+        headers=rotated_headers,
+        json={"challenge": disable_step_up.json()["challenge"]},
+    )
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["enabled"] is False
+    final_headers = {"Authorization": f"Bearer {disabled.json()['access_token']}"}
+    invalidated_session = client.get(
+        "/api/v1/postgres-identity/me", headers=rotated_headers
+    )
+    assert invalidated_session.status_code == 401
+    active_final_session = client.get(
+        "/api/v1/postgres-identity/me", headers=final_headers
+    )
+    assert active_final_session.status_code == 200, active_final_session.text
+
+    # After explicit MFA disable, password-only login is allowed again.
+    password_only_login = client.post(
+        "/api/v1/postgres-identity/login",
+        json={"email": email, "password": password, "tenant_id": tenant_id},
+    )
+    assert password_only_login.status_code == 200, password_only_login.text
