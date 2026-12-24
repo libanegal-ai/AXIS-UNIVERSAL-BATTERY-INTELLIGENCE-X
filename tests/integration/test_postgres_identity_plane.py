@@ -263,8 +263,11 @@ def test_live_password_recovery_invalidates_old_sessions_across_all_tenants():
     def sessions(tenant_id: str) -> int:
         with identity_transaction(IDENTITY_URL, tenant_id=tenant_id) as connection:
             return connection.execute(
-                """SELECT count(*) AS count FROM axis.identity_sessions
-                   WHERE tenant_id=%s AND user_id=%s""",
+                """SELECT count(*) AS count
+                   FROM axis.identity_sessions AS s
+                   JOIN axis.identity_users AS u ON u.id=s.user_id
+                   WHERE s.tenant_id=%s AND s.user_id=%s
+                     AND s.expires_at>now() AND s.auth_version=u.auth_version""",
                 (tenant_id, account["user_id"]),
             ).fetchone()["count"]
 
@@ -278,10 +281,10 @@ def test_live_password_recovery_invalidates_old_sessions_across_all_tenants():
         IDENTITY_URL, raw_token, "CI-Only-New-Strong-Password-2026!",
         other_tenant["tenant_id"],
     )
+    # The global auth_version makes all sessions unusable, even where an
+    # old row remains physically present outside the tenant used for reset.
     assert sessions(account["tenant_id"]) == 0
-    # The other tenant's row can remain physically present, but its old auth_version
-    # no longer matches the global user's version and bearer resolution must fail.
-    assert sessions(other_tenant["tenant_id"]) == 1
+    assert sessions(other_tenant["tenant_id"]) == 0
     with pytest.raises(IdentityError, match="invalid or expired"):
         authenticate_postgres(IDENTITY_URL, account["access_token"])
     with pytest.raises(IdentityError, match="invalid or expired"):
