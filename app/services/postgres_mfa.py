@@ -43,6 +43,10 @@ def begin_postgres_mfa(database_url: str, principal: Principal, encryption_key: 
         )
         if cursor.rowcount != 1:
             raise IdentityError("Active user account was not found")
+        _append_audit(
+            connection, tenant_id=principal.tenant_id,
+            actor_user_id=principal.user_id, action="identity.mfa_enrollment_started",
+        )
     label = quote(f"{ISSUER}:{principal.email}")
     uri = f"otpauth://totp/{label}?secret={secret}&issuer={quote(ISSUER)}&algorithm=SHA1&digits=6&period=30"
     return {"secret": secret, "otpauth_uri": uri,
@@ -101,6 +105,10 @@ def confirm_postgres_mfa(database_url: str, principal: Principal, code: str, enc
         updated_user = cursor.fetchone()
         if not updated_user:
             raise IdentityError("MFA enrollment could not be completed")
+        _append_audit(
+            connection, tenant_id=principal.tenant_id,
+            actor_user_id=principal.user_id, action="identity.mfa_enabled_or_replaced",
+        )
 
         # Incrementing the global auth_version invalidates every pre-existing
         # session across tenants. Issue a replacement only for this caller.
