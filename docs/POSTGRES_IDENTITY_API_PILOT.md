@@ -40,6 +40,8 @@ the DSN is absent, they fail closed with 503. There is no SQLite fallback.
 - POST `/password-reset/request` and `/confirm`
 - POST `/mfa/step-up` (current password and, when enabled, TOTP or one unused recovery code; returns a five-minute action-bound challenge)
 - POST `/mfa/enrol` and `/mfa/confirm` (each consumes its matching challenge atomically; confirmation rotates the current session and advances the global auth version)
+- POST `/mfa/disable` (step-up required; clears the MFA secret and recovery codes, invalidates all prior sessions and returns one replacement session)
+- POST `/mfa/recovery-codes/regenerate` (step-up required; invalidates old recovery codes and sessions, then returns ten new codes once)
 - GET `/sessions` (non-secret metadata for the authenticated user's sessions in the active tenant)
 - POST `/sessions/revoke-current` (revoke the caller's current session)
 - POST `/sessions/revoke-all`
