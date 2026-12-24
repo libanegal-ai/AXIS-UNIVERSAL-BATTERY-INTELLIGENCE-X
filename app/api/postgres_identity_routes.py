@@ -1,7 +1,7 @@
 """Opt-in PostgreSQL identity API pilot.
 
 This router is deliberately separate from the legacy SQLite identity API.
-Enable only after migrations 0001-0008 and the restricted identity role have
+Enable only after migrations 0001-0009 and the restricted identity role have
 been provisioned. It does not silently fall back to SQLite.
 """
 from __future__ import annotations
@@ -190,7 +190,7 @@ class PasswordResetConfirmRequest(BaseModel):
 
 
 class MfaStepUpRequest(BaseModel):
-    action: str = Field(pattern=r"^(mfa\\.enrol|mfa\\.confirm)$")
+    action: str = Field(pattern=r"^(mfa\.enrol|mfa\.confirm)$")
     password: str = Field(min_length=1, max_length=256)
     mfa_code: str | None = Field(default=None, min_length=6, max_length=128)
 
