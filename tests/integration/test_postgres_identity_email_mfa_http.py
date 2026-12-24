@@ -133,12 +133,33 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
         json={"action": "mfa.enrol", "password": password},
     )
     assert step_up.status_code == 200, step_up.text
+
+    # The challenge is bound to both its action and the originating tenant/session.
+    wrong_action = client.post(
+        "/api/v1/postgres-identity/mfa/confirm",
+        headers=headers,
+        json={"code": "123456", "challenge": step_up.json()["challenge"]},
+    )
+    assert wrong_action.status_code == 401
+    wrong_tenant = client.post(
+        "/api/v1/postgres-identity/mfa/enrol",
+        headers=second_tenant_headers,
+        json={"challenge": step_up.json()["challenge"]},
+    )
+    assert wrong_tenant.status_code == 401
+
     enrolled = client.post(
         "/api/v1/postgres-identity/mfa/enrol",
         headers=headers,
         json={"challenge": step_up.json()["challenge"]},
     )
     assert enrolled.status_code == 200, enrolled.text
+    replayed_challenge = client.post(
+        "/api/v1/postgres-identity/mfa/enrol",
+        headers=headers,
+        json={"challenge": step_up.json()["challenge"]},
+    )
+    assert replayed_challenge.status_code == 401
     secret = enrolled.json()["secret"]
     code = _totp(secret, int(__import__("time").time()))
 
@@ -168,6 +189,24 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
     }
     rotated_session = client.get("/api/v1/postgres-identity/me", headers=headers)
     assert rotated_session.status_code == 200, rotated_session.text
+
+    # A recovery factor is not consumed when the challenge is issued; it is
+    # consumed atomically with the protected enrolment operation.
+    recovery_step_up = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=headers,
+        json={
+            "action": "mfa.enrol", "password": password,
+            "mfa_code": recovery_codes[1],
+        },
+    )
+    assert recovery_step_up.status_code == 200, recovery_step_up.text
+    recovery_enrolment = client.post(
+        "/api/v1/postgres-identity/mfa/enrol",
+        headers=headers,
+        json={"challenge": recovery_step_up.json()["challenge"]},
+    )
+    assert recovery_enrolment.status_code == 200, recovery_enrolment.text
 
     blocked_without_factor = client.post(
         "/api/v1/postgres-identity/login",
@@ -205,3 +244,10 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
               "tenant_id": tenant_id, "mfa_code": recovery_codes[0]},
     )
     assert reused_recovery_code.status_code == 401
+
+    consumed_step_up_recovery = client.post(
+        "/api/v1/postgres-identity/login",
+        json={"email": email, "password": password,
+              "tenant_id": tenant_id, "mfa_code": recovery_codes[1]},
+    )
+    assert consumed_step_up_recovery.status_code == 401
