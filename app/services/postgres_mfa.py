@@ -16,16 +16,21 @@ from urllib.parse import quote
 
 from cryptography.exceptions import InvalidTag
 
-from app.services.identity import IdentityError, Principal
+from app.services.identity import SESSION_HOURS, IdentityError, Principal, _token_hash
 from app.services.mfa import ISSUER, _decrypt, _encrypt, _totp
 from app.services.postgres_identity import identity_transaction
+from app.services.postgres_step_up import consume_postgres_step_up_challenge
 
 
-def begin_postgres_mfa(database_url: str, principal: Principal, encryption_key: str | None, *, environment: str = "development") -> dict:
+def begin_postgres_mfa(database_url: str, principal: Principal, encryption_key: str | None, *, session_token: str, challenge: str, environment: str = "development") -> dict:
     """Create a pending encrypted TOTP secret for the authenticated user."""
     secret = base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
     ciphertext = _encrypt(secret, encryption_key)
     with identity_transaction(database_url, tenant_id=principal.tenant_id, environment=environment) as connection:
+        consume_postgres_step_up_challenge(
+            connection, principal=principal, session_token=session_token,
+            challenge=challenge, action="mfa.enrol",
+        )
         cursor = connection.execute(
             """
             UPDATE axis.identity_users
@@ -42,9 +47,13 @@ def begin_postgres_mfa(database_url: str, principal: Principal, encryption_key: 
             "notice": "Store the secret securely; it is shown only during enrollment."}
 
 
-def confirm_postgres_mfa(database_url: str, principal: Principal, code: str, encryption_key: str | None, *, environment: str = "development") -> list[str]:
+def confirm_postgres_mfa(database_url: str, principal: Principal, code: str, encryption_key: str | None, *, session_token: str, challenge: str, environment: str = "development") -> dict:
     """Confirm pending TOTP enrollment and return one-time recovery codes."""
     with identity_transaction(database_url, tenant_id=principal.tenant_id, environment=environment) as connection:
+        consume_postgres_step_up_challenge(
+            connection, principal=principal, session_token=session_token,
+            challenge=challenge, action="mfa.confirm",
+        )
         row = connection.execute(
             """
             SELECT mfa_pending_secret_ciphertext
@@ -80,15 +89,37 @@ def confirm_postgres_mfa(database_url: str, principal: Principal, code: str, enc
             UPDATE axis.identity_users
             SET mfa_secret_ciphertext=%s, mfa_pending_secret_ciphertext=NULL,
                 mfa_enabled=TRUE, mfa_recovery_hashes=%s::jsonb,
-                mfa_last_counter=%s, updated_at=now()
+                mfa_last_counter=%s, auth_version=auth_version+1, updated_at=now()
             WHERE id=%s
+            RETURNING auth_version
             """,
             (_encrypt(secret, encryption_key), json.dumps(recovery_hashes),
              matched_counter, principal.user_id),
         )
-        if cursor.rowcount != 1:
+        updated_user = cursor.fetchone()
+        if not updated_user:
             raise IdentityError("MFA enrollment could not be completed")
-        return recovery_codes
+
+        # Incrementing the global auth_version invalidates every pre-existing
+        # session across tenants. Issue a replacement only for this caller.
+        new_token = secrets.token_urlsafe(48)
+        from datetime import UTC, datetime, timedelta
+        now = datetime.now(UTC)
+        connection.execute(
+            """
+            INSERT INTO axis.identity_sessions
+                (token_hash, tenant_id, user_id, expires_at, created_at, auth_version)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            (_token_hash(new_token), principal.tenant_id, principal.user_id,
+             now + timedelta(hours=SESSION_HOURS), now, updated_user["auth_version"]),
+        )
+        return {
+            "recovery_codes": recovery_codes,
+            "access_token": new_token,
+            "token_type": "bearer",
+            "expires_in": SESSION_HOURS * 3600,
+        }
 
 
 def consume_postgres_mfa_code(connection, user_id: str, code: str | None, encryption_key: str | None) -> bool:
