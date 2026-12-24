@@ -7,7 +7,7 @@ The separately namespaced PostgreSQL identity pilot is mounted at
 routes; it does not replace them and never silently falls back between stores.
 
 The router is disabled by default. The disposable CI workflow applies
-PostgreSQL migrations 0001–0008 and provisions a restricted identity runtime
+PostgreSQL migrations 0001–0009 and provisions a restricted identity runtime
 role. This is CI evidence only; it is not a production migration or a production
 role-provisioning runbook.
 
@@ -38,13 +38,44 @@ the DSN is absent, they fail closed with 503. There is no SQLite fallback.
 - DELETE `/members/{user_id}`
 - POST `/email-verification/request` and `/confirm`
 - POST `/password-reset/request` and `/confirm`
-- POST `/mfa/enrol` and `/confirm`
+- POST `/mfa/step-up` (current password and, when enabled, TOTP or one unused recovery code; returns a five-minute action-bound challenge)
+- POST `/mfa/enrol` and `/mfa/confirm` (each consumes its matching challenge atomically; confirmation rotates the current session and advances the global auth version)
 - GET `/sessions` (non-secret metadata for the authenticated user's sessions in the active tenant)
 - POST `/sessions/revoke-current` (revoke the caller's current session)
 - POST `/sessions/revoke-all`
 
 The endpoint list describes the pilot router, not complete parity with the
 legacy identity API or a production identity product.
+
+## MFA step-up implementation boundary
+
+The opt-in PostgreSQL pilot now implements a challenge flow for the two MFA
+operations currently exposed by this router:
+
+1. The authenticated client requests a challenge for the exact action
+   (`mfa.enrol` or `mfa.confirm`) and supplies the current password.
+2. If MFA is already enabled, the client must also supply a fresh TOTP or an
+   unused recovery code. The factor reference is stored in the challenge; the
+   factor itself is consumed only with the protected operation.
+3. The server stores only a SHA-256 digest of a cryptographically random
+   challenge. It is bound to global user ID, tenant ID, session digest, action,
+   MFA-state digest and a five-minute expiry.
+4. The MFA operation consumes the challenge once in the same PostgreSQL
+   transaction as the protected change. Expired, replayed, cross-tenant,
+   cross-session, wrong-action and revoked-session challenges are rejected.
+5. MFA activation/replacement increments the global `auth_version`, which
+   invalidates every prior tenant session. The confirming client receives a
+   newly issued session token; it must replace the old token.
+
+The migration adds a forced-RLS challenge table and grants access only through
+the dedicated identity-service role. Step-up issuance is rate-limited through
+the shared Redis-backed limiter. Passwords, MFA codes, recovery codes, raw
+bearer tokens and raw challenges must never be logged.
+
+**Not yet exposed:** dedicated MFA-disable and recovery-code-regeneration
+endpoints. They must not be added without the same step-up enforcement and
+atomic session/recovery lifecycle controls. This implementation is not an
+independent security review or production approval.
 
 ## Password-recovery semantics — important
 
