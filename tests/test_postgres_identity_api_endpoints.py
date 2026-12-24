@@ -357,3 +357,53 @@ def test_http_session_inventory_and_current_revoke_dispatch(monkeypatch):
     assert calls["revoked"][0][1:] == (
         "synthetic-session", "tenant-1", "test",
     )
+
+
+def test_mfa_disable_and_recovery_regeneration_http_dispatch(monkeypatch):
+    client = _client(monkeypatch)
+    calls = {"limits": [], "disable": [], "regenerate": []}
+
+    async def rate_limit(request, user_id, action):
+        calls["limits"].append((user_id, action))
+
+    monkeypatch.setattr(api, "enforce_mfa_rate_limit", rate_limit)
+
+    def disable(database_url, principal, **kwargs):
+        calls["disable"].append((database_url, principal, kwargs))
+        return {"enabled": False, "access_token": "rotated", "sessions_invalidated_globally": True}
+
+    def regenerate(database_url, principal, **kwargs):
+        calls["regenerate"].append((database_url, principal, kwargs))
+        return {"recovery_codes": ["NEW-CODE"], "access_token": "rotated", "sessions_invalidated_globally": True}
+
+    monkeypatch.setattr(api, "disable_postgres_mfa", disable)
+    monkeypatch.setattr(api, "regenerate_postgres_mfa_recovery_codes", regenerate)
+    headers = {"Authorization": "Bearer test-session"}
+
+    disabled = client.post(
+        "/api/v1/postgres-identity/mfa/disable",
+        headers=headers, json={"challenge": "d" * 48},
+    )
+    assert disabled.status_code == 200
+    assert disabled.json()["enabled"] is False
+    assert calls["disable"][0][2]["session_token"] == "test-session"
+    assert calls["disable"][0][2]["challenge"] == "d" * 48
+
+    regenerated = client.post(
+        "/api/v1/postgres-identity/mfa/recovery-codes/regenerate",
+        headers=headers, json={"challenge": "r" * 48},
+    )
+    assert regenerated.status_code == 200
+    assert regenerated.json()["recovery_codes"] == ["NEW-CODE"]
+    assert calls["regenerate"][0][2]["session_token"] == "test-session"
+    assert calls["regenerate"][0][2]["challenge"] == "r" * 48
+    assert calls["limits"] == [
+        ("user-1", "disable"), ("user-1", "recovery_regenerate"),
+    ]
+
+    invalid_action = client.post(
+        "/api/v1/postgres-identity/mfa/step-up",
+        headers=headers,
+        json={"action": "mfa.unknown", "password": "current-password"},
+    )
+    assert invalid_action.status_code == 422
