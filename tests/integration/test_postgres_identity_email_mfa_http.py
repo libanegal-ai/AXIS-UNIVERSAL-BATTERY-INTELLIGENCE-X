@@ -262,6 +262,8 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
     assert confirmed_mfa.status_code == 200, confirmed_mfa.text
     recovery_codes = confirmed_mfa.json()["recovery_codes"]
     assert len(recovery_codes) == 10
+    assert all(len(item) == 32 for item in recovery_codes)
+    assert len(set(recovery_codes)) == 10
 
     # Activation invalidates every previous session, including another
     # tenant's session, and returns a newly rotated session for this caller.
@@ -357,6 +359,7 @@ def test_email_verification_and_mfa_http_lifecycle_live_postgresql(monkeypatch):
     assert recovery_rotation.status_code == 200, recovery_rotation.text
     new_recovery_codes = recovery_rotation.json()["recovery_codes"]
     assert len(new_recovery_codes) == 10
+    assert all(len(item) == 32 for item in new_recovery_codes)
     assert len(set(new_recovery_codes)) == 10
     rotated_headers = {
         "Authorization": f"Bearer {recovery_rotation.json()['access_token']}"
