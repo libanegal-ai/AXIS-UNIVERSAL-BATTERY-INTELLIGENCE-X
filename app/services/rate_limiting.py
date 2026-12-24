@@ -144,7 +144,7 @@ async def enforce_login_rate_limit(request: Request, email: str) -> None:
 
 async def enforce_mfa_rate_limit(request: Request, user_id: str, action: str) -> None:
     """Limit MFA enrollment/confirmation attempts per account and direct peer."""
-    if action not in {"enrol", "confirm"}:
+    if action not in {"enrol", "confirm", "postgres_enrol", "postgres_confirm", "step_up", "disable", "recovery_regenerate"}:
         raise ValueError("Unsupported MFA rate-limit action")
     await _enforce_shared_limit(
         request,

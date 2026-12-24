@@ -1,7 +1,7 @@
 """Opt-in PostgreSQL identity API pilot.
 
 This router is deliberately separate from the legacy SQLite identity API.
-Enable only after migrations 0001-0008 and the restricted identity role have
+Enable only after migrations 0001-0009 and the restricted identity role have
 been provisioned. It does not silently fall back to SQLite.
 """
 from __future__ import annotations
@@ -37,7 +37,16 @@ from app.services.postgres_memberships import (
     revoke_postgres_member,
     update_postgres_member_role,
 )
-from app.services.postgres_mfa import begin_postgres_mfa, confirm_postgres_mfa
+from app.services.postgres_mfa import (
+    begin_postgres_mfa,
+    confirm_postgres_mfa,
+    disable_postgres_mfa,
+    regenerate_postgres_mfa_recovery_codes,
+)
+from app.services.postgres_step_up import (
+    issue_postgres_step_up_challenge,
+    record_postgres_mfa_failure,
+)
 from app.services.rate_limiting import (
     enforce_account_action_rate_limit,
     enforce_login_rate_limit,
@@ -58,6 +67,26 @@ def _database_url() -> str:
 
 def _environment() -> str:
     return settings.ENVIRONMENT
+
+
+def _record_mfa_failure(principal, action: str, stage: str) -> None:
+    """Best-effort failure audit; never log credential or challenge material."""
+    try:
+        record_postgres_mfa_failure(
+            _database_url(), principal=principal, action=action,
+            stage=stage, environment=_environment(),
+        )
+    except Exception:  # noqa: BLE001 - audit failure must not mask the auth failure.
+        logger.warning(
+            "MFA failure audit could not be persisted",
+            extra={
+                "user_id": principal.user_id,
+                "tenant_id": principal.tenant_id,
+                "mfa_action": action,
+                "stage": stage,
+            },
+        )
+
 
 
 def _send_postgres_account_action_email(email: str, token: str, *, purpose: str, tenant_id: str) -> None:
@@ -188,8 +217,23 @@ class PasswordResetConfirmRequest(BaseModel):
     new_password: str = Field(min_length=12, max_length=256)
 
 
+class MfaStepUpRequest(BaseModel):
+    action: str = Field(pattern=r"^(mfa\.enrol|mfa\.confirm|mfa\.disable|mfa\.recovery\.regenerate)$")
+    password: str = Field(min_length=1, max_length=256)
+    mfa_code: str | None = Field(default=None, min_length=6, max_length=128)
+
+
+class MfaEnrolRequest(BaseModel):
+    challenge: str = Field(min_length=32, max_length=256)
+
+
 class MfaConfirmRequest(BaseModel):
     code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+    challenge: str = Field(min_length=32, max_length=256)
+
+class MfaChallengeRequest(BaseModel):
+    challenge: str = Field(min_length=32, max_length=256)
+
 
 
 @router.post("/register-company", status_code=201)
@@ -386,18 +430,42 @@ async def confirm_password_reset(payload: PasswordResetConfirmRequest, request: 
     return {"password_reset": True, "sessions_invalidated_globally": True}
 
 
-@router.post("/mfa/enrol")
-async def enrol_mfa(
-    request: Request, authorization: Annotated[str | None, Header()] = None,
+@router.post("/mfa/step-up")
+async def mfa_step_up(
+    payload: MfaStepUpRequest, request: Request,
+    authorization: Annotated[str | None, Header()] = None,
 ):
     principal = _principal(authorization)
+    token = _bearer_token(authorization)
+    await enforce_mfa_rate_limit(request, principal.user_id, "step_up")
+    try:
+        return issue_postgres_step_up_challenge(
+            _database_url(), principal=principal, session_token=token,
+            password=payload.password, action=payload.action,
+            mfa_code=payload.mfa_code, encryption_key=_mfa_key(),
+            environment=_environment(),
+        )
+    except Exception as exc:
+        _record_mfa_failure(principal, payload.action, "step_up")
+        raise _identity_failure(exc) from exc
+
+
+@router.post("/mfa/enrol")
+async def enrol_mfa(
+    payload: MfaEnrolRequest, request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+):
+    principal = _principal(authorization)
+    token = _bearer_token(authorization)
     await enforce_mfa_rate_limit(request, principal.user_id, "postgres_enrol")
     try:
         return begin_postgres_mfa(
             _database_url(), principal, _mfa_key(),
+            session_token=token, challenge=payload.challenge,
             environment=_environment(),
         )
     except Exception as exc:
+        _record_mfa_failure(principal, "mfa.enrol", "operation")
         raise _identity_failure(exc) from exc
 
 
@@ -407,14 +475,53 @@ async def confirm_mfa(
     authorization: Annotated[str | None, Header()] = None,
 ):
     principal = _principal(authorization)
+    token = _bearer_token(authorization)
     await enforce_mfa_rate_limit(request, principal.user_id, "postgres_confirm")
     try:
-        codes = confirm_postgres_mfa(
+        result = confirm_postgres_mfa(
             _database_url(), principal, payload.code, _mfa_key(),
+            session_token=token, challenge=payload.challenge,
             environment=_environment(),
         )
-        return {"enabled": True, "recovery_codes": codes}
+        return {"enabled": True, **result}
     except Exception as exc:
+        _record_mfa_failure(principal, "mfa.confirm", "operation")
+        raise _identity_failure(exc) from exc
+
+
+@router.post("/mfa/disable")
+async def disable_mfa(
+    payload: MfaChallengeRequest, request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+):
+    principal = _principal(authorization)
+    token = _bearer_token(authorization)
+    await enforce_mfa_rate_limit(request, principal.user_id, "disable")
+    try:
+        return disable_postgres_mfa(
+            _database_url(), principal, session_token=token,
+            challenge=payload.challenge, environment=_environment(),
+        )
+    except Exception as exc:
+        _record_mfa_failure(principal, "mfa.disable", "operation")
+        raise _identity_failure(exc) from exc
+
+
+@router.post("/mfa/recovery-codes/regenerate")
+async def regenerate_mfa_recovery_codes(
+    payload: MfaChallengeRequest, request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+):
+    principal = _principal(authorization)
+    token = _bearer_token(authorization)
+    await enforce_mfa_rate_limit(request, principal.user_id, "recovery_regenerate")
+    try:
+        return regenerate_postgres_mfa_recovery_codes(
+            _database_url(), principal, session_token=token,
+            challenge=payload.challenge, environment=_environment(),
+        )
+    except Exception as exc:
+        _record_mfa_failure(principal, "mfa.recovery.regenerate", "operation")
         raise _identity_failure(exc) from exc
 
 
